@@ -4,74 +4,249 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.view.ViewGroup
 import android.graphics.Color
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : Activity() {
-    private lateinit var web: WebView
-    private lateinit var status: TextView
     private val origin = "https://crew-pers-area.aeroflot.ru"
+    private lateinit var web: WebView
+    private lateinit var loginPanel: LinearLayout
+    private lateinit var dashboard: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var scheduleList: LinearLayout
+    private lateinit var syncButton: Button
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private val moscow = ZoneId.of("Europe/Moscow")
+    private val dateFmt = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
+    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CookieManager.getInstance().setAcceptCookie(true)
+        
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(242, 245, 251))
+            setBackgroundColor(Color.rgb(244, 246, 249))
         }
         val header = TextView(this).apply {
-            text = "CREW PERSONAL  ·  Android"
-            textSize = 20f
-            setTextColor(Color.rgb(24, 42, 64))
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(20, 18, 20, 12)
+            text = "CREW PERSONAL"
+            textSize = 23f
+            setTextColor(Color.rgb(25, 42, 62))
+            setPadding(dp(20), dp(18), dp(20), dp(12))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-        status = TextView(this).apply {
-            text = "Войди в официальный личный кабинет ниже. Пароль вводится только на сайте Аэрофлота."
+        root.addView(header)
+
+        loginPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val loginText = TextView(this).apply {
+            text = "Войдите в личный кабинет Аэрофлота. Авторизация проходит на официальном сайте, пароль остаётся на устройстве."
             textSize = 14f
-            setPadding(20, 8, 20, 12)
+            setTextColor(Color.DKGRAY)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
         }
+        loginPanel.addView(loginText)
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.databaseEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
+        web.addJavascriptInterface(Bridge(), "CrewBridge")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
-                status.text = if (url.startsWith(origin)) "Страница Аэрофлота открыта. После входа нажми «Проверить сессию»." else "Открыта страница сайта."
+                if (url.startsWith(origin)) {
+                    view.evaluateJavascript("(function(){return !!localStorage.getItem('JWT_TOKEN')})()") { result ->
+                        if (result == "true") showDashboard()
+                    }
+                }
             }
         }
-        val check = Button(this).apply {
-            text = "Проверить сессию (без показа секретов)"
-            setOnClickListener {
-                web.evaluateJavascript("""(function(){
-                  const keys=[]; for(let i=0;i<localStorage.length;i++) keys.push(localStorage.key(i));
-                  const ss=[]; for(let i=0;i<sessionStorage.length;i++) ss.push(sessionStorage.key(i));
-                  return JSON.stringify({url:location.href, origin:location.origin, localStorageKeys:keys, sessionStorageKeys:ss});
-                })()""") { result -> status.text = "Диагностика (названия ключей без значений): $result" }
-            }
+        loginPanel.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(loginPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        dashboard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
         }
-        root.addView(header)
-        root.addView(status)
-        root.addView(check)
-        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        status = TextView(this).apply {
+            text = "Авторизация обнаружена. Загрузи расписание."
+            textSize = 14f
+            setTextColor(Color.rgb(70, 82, 96))
+            setPadding(dp(18), dp(6), dp(18), dp(10))
+        }
+        syncButton = Button(this).apply {
+            text = "Обновить расписание"
+            setOnClickListener { loadSchedule() }
+        }
+        dashboard.addView(status)
+        dashboard.addView(syncButton)
+        val scroll = ScrollView(this)
+        scheduleList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(20))
+        }
+        scroll.addView(scheduleList)
+        dashboard.addView(scroll, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(dashboard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         web.loadUrl("$origin/login")
     }
 
-    @Deprecated("Deprecated in Android API")
+    private fun showDashboard() {
+        runOnUiThread {
+            loginPanel.visibility = View.GONE
+            dashboard.visibility = View.VISIBLE
+            status.text = "Сессия найдена на устройстве. Загружаю календарь…"
+            loadSchedule()
+        }
+    }
+
+    private fun loadSchedule() {
+        syncButton.isEnabled = false
+        status.text = "Запрашиваю календарь из личного кабинета…"
+        val js = """(function(){
+          try {
+            const token = localStorage.getItem('JWT_TOKEN');
+            if (!token) { CrewBridge.onSchedule('', 'Не найден ключ авторизации. Войдите заново на сайте.'); return; }
+            const entries = performance.getEntriesByType('resource').map(x => x.name);
+            const apiUrl = entries.find(x => x.includes('/gate/pers_area/api/v3/calendar/pilots'));
+            if (!apiUrl) { CrewBridge.onSchedule('', 'Не удалось найти адрес запроса календаря в текущей сессии. Откройте календарь на сайте и нажмите обновить.'); return; }
+            const auth = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+            fetch(apiUrl, { method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'} })
+              .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+              .then(t => CrewBridge.onSchedule(t, ''))
+              .catch(e => CrewBridge.onSchedule('', 'Ошибка запроса календаря: ' + e.message));
+          } catch(e) { CrewBridge.onSchedule('', 'Ошибка: ' + e.message); }
+        })();"""
+        web.evaluateJavascript(js, null)
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun onSchedule(json: String, error: String) {
+            runOnUiThread {
+                syncButton.isEnabled = true
+                if (error.isNotBlank()) {
+                    status.text = error
+                    return@runOnUiThread
+                }
+                try {
+                    renderSchedule(JSONObject(json))
+                } catch (e: Exception) {
+                    status.text = "Не удалось разобрать ответ календаря: ${e.message}"
+                }
+            }
+        }
+    }
+
+    private fun renderSchedule(root: JSONObject) {
+        scheduleList.removeAllViews()
+        val payload = root.optJSONObject("payload") ?: root
+        val activities = payload.optJSONArray("activities") ?: JSONArray()
+        val flights = mutableListOf<JSONObject>()
+        for (i in 0 until activities.length()) {
+            val activity = activities.optJSONObject(i) ?: continue
+            val items = activity.optJSONArray("flights") ?: continue
+            for (j in 0 until items.length()) {
+                val flight = items.optJSONObject(j) ?: continue
+                flight.put("_activityName", activity.optString("name", ""))
+                flights.add(flight)
+            }
+        }
+        flights.sortBy { it.optString("startDateTime") }
+        if (flights.isEmpty()) {
+            status.text = "Календарь получен, но рейсы не найдены. Проверь период календаря на сайте."
+            return
+        }
+        status.text = "Загружено рейсов: ${flights.size}. Время отображается по Москве."
+        val grouped = flights.groupBy { dateKey(it.optString("startDateTime")) }
+        for ((day, dayFlights) in grouped) {
+            val heading = TextView(this).apply {
+                text = day
+                textSize = 17f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(28, 51, 76))
+                setPadding(dp(8), dp(14), dp(8), dp(6))
+            }
+            scheduleList.addView(heading)
+            for (f in dayFlights) scheduleList.addView(flightCard(f))
+        }
+    }
+
+    private fun flightCard(f: JSONObject): View {
+        val deadhead = f.optBoolean("deadhead", false)
+        val number = f.optString("flightNum", f.optString("name", "Рейс"))
+        val dep = f.optString("departureAirport", "—")
+        val arr = f.optString("arrivalAirport", "—")
+        val start = formatTime(f.optString("startDateTime"))
+        val end = formatTime(f.optString("endDateTime"))
+        val turnout = formatTime(f.optString("turnoutTime"))
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setBackgroundColor(Color.WHITE)
+            elevation = dp(2).toFloat()
+        }
+        val type = if (deadhead) "ПАССАЖИРСКИЙ" else "РАБОЧИЙ"
+        val top = TextView(this).apply {
+            text = "$type  ·  $number"
+            textSize = 13f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(if (deadhead) Color.rgb(100, 105, 120) else Color.rgb(25, 95, 155))
+        }
+        val route = TextView(this).apply {
+            text = "$dep  →  $arr"
+            textSize = 21f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(30, 42, 58))
+            setPadding(0, dp(5), 0, dp(4))
+        }
+        val times = TextView(this).apply {
+            text = "$start — $end   ·   Явка $turnout МСК"
+            textSize = 14f
+            setTextColor(Color.rgb(75, 85, 98))
+        }
+        card.addView(top)
+        card.addView(route)
+        card.addView(times)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(0, 0, 0, dp(9))
+        card.layoutParams = lp
+        return card
+    }
+
+    private fun dateKey(value: String): String = try {
+        Instant.parse(value).atZone(moscow).format(dateFmt)
+    } catch (_: Exception) { value.take(10) }
+
+    private fun formatTime(value: String): String = try {
+        Instant.parse(value).atZone(moscow).format(timeFmt)
+    } catch (_: Exception) { "—" }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (::web.isInitialized && web.canGoBack() && loginPanel.visibility == View.VISIBLE) web.goBack()
+        else super.onBackPressed()
     }
 
     override fun onDestroy() {
