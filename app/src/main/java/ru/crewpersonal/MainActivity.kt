@@ -104,7 +104,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(20))
         }
         scroll.addView(scheduleList)
-        dashboard.addView(scroll, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        dashboard.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(dashboard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         web.loadUrl("$origin/login")
