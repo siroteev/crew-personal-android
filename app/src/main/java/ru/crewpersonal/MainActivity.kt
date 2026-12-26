@@ -204,7 +204,7 @@ class MainActivity : Activity() {
         }
         flights.sortBy { it.optString("startDateTime") }
         if (flights.isEmpty()) {
-            status.text = "Календарь получен, но рейсы не найдены. Проверь период календаря на сайте."
+            status.text = "Календарь получен, но рейсы не найдены.\n\nДиагностика структуры ответа (только названия полей и количества):\n" + describeStructure(root)
             return
         }
         status.text = "Загружено рейсов: ${flights.size}. Время отображается по Москве."
@@ -220,6 +220,52 @@ class MainActivity : Activity() {
             scheduleList.addView(heading)
             for (f in dayFlights) scheduleList.addView(flightCard(f))
         }
+    }
+
+
+    // Reports JSON structure only. Never displays field values, tokens, names, or other personal data.
+    private fun describeStructure(root: JSONObject): String {
+        val out = StringBuilder()
+        out.append("Корневые поля: ").append(root.keys().asSequence().toList().joinToString(", ")).append("\n")
+        val payload = root.opt("payload")
+        if (payload is JSONObject) {
+            out.append("payload: object; поля: ")
+                .append(payload.keys().asSequence().toList().joinToString(", ")).append("\n")
+            appendArrayInfo(out, "payload.activities", payload.opt("activities"))
+            appendArrayInfo(out, "payload.flights", payload.opt("flights"))
+            appendArrayInfo(out, "payload.monthGraphPlans", payload.opt("monthGraphPlans"))
+            for (key in payload.keys()) {
+                val value = payload.opt(key)
+                if (value is JSONArray) appendArrayInfo(out, "payload.$key", value)
+                if (value is JSONObject) {
+                    out.append("payload.").append(key).append(": object; поля: ")
+                        .append(value.keys().asSequence().toList().joinToString(", ")).append("\n")
+                    for (nestedKey in value.keys()) {
+                        val nested = value.opt(nestedKey)
+                        if (nested is JSONArray) appendArrayInfo(out, "payload.$key.$nestedKey", nested)
+                    }
+                }
+            }
+        } else if (payload is JSONArray) {
+            appendArrayInfo(out, "payload", payload)
+        } else {
+            out.append("Тип payload: ").append(payload?.javaClass?.simpleName ?: "отсутствует").append("\n")
+        }
+        if (out.length > 6000) return out.substring(0, 6000)
+        return out.toString()
+    }
+
+    private fun appendArrayInfo(out: StringBuilder, path: String, value: Any?) {
+        if (value !is JSONArray) return
+        out.append(path).append(": array, элементов=").append(value.length())
+        val first = value.optJSONObject(0)
+        if (first != null) {
+            out.append(", поля первого объекта=")
+                .append(first.keys().asSequence().toList().joinToString(", "))
+            val flights = first.opt("flights")
+            if (flights is JSONArray) out.append(", flights элементов=").append(flights.length())
+        }
+        out.append("\n")
     }
 
     private fun flightCard(f: JSONObject): View {
