@@ -3,12 +3,15 @@ package ru.crewpersonal
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -221,24 +224,168 @@ class MainActivity : Activity() {
         }
         flights.sortBy { it.optString("startDateTime") }
         if (flights.isEmpty()) {
-            status.text = "Календарь получен, но рейсы не найдены.\n\n$meta\n\nДиагностика структуры ответа (только названия полей и количества):\n" + describeStructure(root)
+            status.text = "Календарь получен, но рейсы не найдены."
             return
         }
-        status.text = "Загружено рейсов: ${flights.size}. Время отображается по Москве.\n$meta"
+
+        status.text = "Загружено рейсов: ${flights.size} · Москва, UTC+3"
+        val now = Instant.now()
+        val next = flights.firstOrNull { parseInstant(it.optString("turnoutTime"))?.isAfter(now) == true }
+            ?: flights.firstOrNull { parseInstant(it.optString("startDateTime"))?.isAfter(now) == true }
+
+        if (next != null) scheduleList.addView(nextFlightCard(next))
+        val monthAnchor = next ?: flights.first()
+        val monthDate = parseInstant(monthAnchor.optString("startDateTime"))?.atZone(moscow)
+        val monthTitle = monthDate?.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru")))
+            ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() } ?: "Расписание"
+
+        val section = TextView(this).apply {
+            text = "Расписание"
+            textSize = 25f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(25, 42, 62))
+            setPadding(dp(4), dp(22), dp(4), dp(2))
+        }
+        scheduleList.addView(section)
+        val monthLabel = TextView(this).apply {
+            text = monthTitle
+            textSize = 15f
+            setTextColor(Color.rgb(115, 126, 139))
+            setPadding(dp(4), 0, dp(4), dp(10))
+        }
+        scheduleList.addView(monthLabel)
+
         val grouped = flights.groupBy { dateKey(it.optString("startDateTime")) }
         for ((day, dayFlights) in grouped) {
             val heading = TextView(this).apply {
                 text = day
-                textSize = 17f
+                textSize = 16f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(Color.rgb(28, 51, 76))
-                setPadding(dp(8), dp(14), dp(8), dp(6))
+                setPadding(dp(8), dp(13), dp(8), dp(7))
             }
             scheduleList.addView(heading)
             for (f in dayFlights) scheduleList.addView(flightCard(f))
         }
+        scheduleList.addView(monthlySummary(flights, monthDate))
     }
 
+    private fun nextFlightCard(f: JSONObject): View {
+        val number = f.optString("flightNum", f.optString("name", "Рейс"))
+        val dep = f.optString("departureAirport", "—")
+        val arr = f.optString("arrivalAirport", "—")
+        val deadhead = f.optBoolean("deadhead", false)
+        val turnout = parseInstant(f.optString("turnoutTime"))
+        val start = formatTime(f.optString("startDateTime"))
+        val end = formatTime(f.optString("endDateTime"))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(12, 55, 91), Color.rgb(26, 112, 159))
+            ).apply { cornerRadius = dp(24).toFloat() }
+            elevation = dp(5).toFloat()
+        }
+        val label = TextView(this).apply {
+            text = "БЛИЖАЙШИЙ РЕЙС"
+            textSize = 13f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val flight = TextView(this).apply {
+            text = number
+            textSize = 31f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(10), 0, 0)
+        }
+        val route = TextView(this).apply {
+            text = "$dep  →  $arr"
+            textSize = 24f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val kind = TextView(this).apply {
+            text = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
+            textSize = 13f
+            setTextColor(Color.rgb(220, 235, 247))
+            setPadding(0, dp(5), 0, dp(14))
+        }
+        val countdown = TextView(this).apply {
+            val remaining = turnout?.let { java.time.Duration.between(Instant.now(), it).coerceAtLeast(java.time.Duration.ZERO) }
+            text = "До явки · Москва\n${remaining?.let { formatDurationCountdown(it) } ?: "Время явки уточняется"}"
+            textSize = 19f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val times = TextView(this).apply {
+            text = "Вылет $start   ·   Прилёт $end"
+            textSize = 14f
+            setTextColor(Color.rgb(225, 238, 248))
+            setPadding(0, dp(14), 0, 0)
+        }
+        card.addView(label)
+        card.addView(flight)
+        card.addView(route)
+        card.addView(kind)
+        card.addView(countdown)
+        card.addView(times)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(dp(2), dp(12), dp(2), dp(8))
+        card.layoutParams = lp
+        return card
+    }
+
+    private fun monthlySummary(flights: List<JSONObject>, monthDate: java.time.ZonedDateTime?): View {
+        val sameMonth = if (monthDate == null) flights else flights.filter {
+            parseInstant(it.optString("startDateTime"))?.atZone(moscow)?.let {
+                it.year == monthDate.year && it.month == monthDate.month
+            } == true
+        }
+        var workMinutes = 0L
+        var passengerMinutes = 0L
+        for (f in sameMonth) {
+            val start = parseInstant(f.optString("startDateTime")) ?: continue
+            val end = parseInstant(f.optString("endDateTime")) ?: continue
+            val mins = java.time.Duration.between(start, end).toMinutes().coerceAtLeast(0)
+            if (f.optBoolean("deadhead", false)) passengerMinutes += mins else workMinutes += mins
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(16, 91, 143), Color.rgb(33, 132, 180))
+            ).apply { cornerRadius = dp(18).toFloat() }
+        }
+        val title = TextView(this).apply {
+            text = "✈  ПЛАНОВЫЙ НАЛЁТ ЗА МЕСЯЦ"
+            textSize = 16f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val work = TextView(this).apply {
+            text = formatHoursMinutes(workMinutes)
+            textSize = 30f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, 0)
+        }
+        val passenger = TextView(this).apply {
+            text = "+ пассажиром ${formatHoursMinutes(passengerMinutes)}"
+            textSize = 13f
+            setTextColor(Color.rgb(225, 239, 249))
+        }
+        box.addView(title)
+        box.addView(work)
+        box.addView(passenger)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(dp(2), dp(20), dp(2), dp(22))
+        box.layoutParams = lp
+        return box
+    }
 
     // Reports JSON structure only. Never displays field values, tokens, names, or other personal data.
     private fun describeStructure(root: JSONObject): String {
@@ -293,32 +440,36 @@ class MainActivity : Activity() {
         val start = formatTime(f.optString("startDateTime"))
         val end = formatTime(f.optString("endDateTime"))
         val turnout = formatTime(f.optString("turnoutTime"))
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundColor(Color.WHITE)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), Color.rgb(225, 231, 236))
+            }
             elevation = dp(2).toFloat()
         }
-        val type = if (deadhead) "ПАССАЖИРСКИЙ" else "РАБОЧИЙ"
-        val top = TextView(this).apply {
-            text = "$type  ·  $number"
+        val type = TextView(this).apply {
+            text = (if (deadhead) "ПАССАЖИРСКИЙ" else "РАБОЧИЙ") + "  ·  $number"
             textSize = 13f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(if (deadhead) Color.rgb(100, 105, 120) else Color.rgb(25, 95, 155))
+            setTextColor(if (deadhead) Color.rgb(145, 155, 165) else Color.rgb(25, 95, 145))
         }
         val route = TextView(this).apply {
             text = "$dep  →  $arr"
-            textSize = 21f
+            textSize = 23f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(30, 42, 58))
-            setPadding(0, dp(5), 0, dp(4))
+            setPadding(0, dp(7), 0, dp(5))
         }
         val times = TextView(this).apply {
             text = "$start — $end   ·   Явка $turnout МСК"
             textSize = 14f
-            setTextColor(Color.rgb(75, 85, 98))
+            setTextColor(Color.rgb(95, 105, 118))
         }
-        card.addView(top)
+        card.addView(type)
         card.addView(route)
         card.addView(times)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -326,6 +477,19 @@ class MainActivity : Activity() {
         card.layoutParams = lp
         return card
     }
+
+    private fun parseInstant(value: String): Instant? = try {
+        Instant.parse(value)
+    } catch (_: Exception) { null }
+
+    private fun formatDurationCountdown(duration: java.time.Duration): String {
+        val days = duration.toDays()
+        val hours = duration.toHours() % 24
+        val minutes = duration.toMinutes() % 60
+        return if (days > 0) "${days} д ${hours} ч ${minutes} мин" else "${hours} ч ${minutes} мин"
+    }
+
+    private fun formatHoursMinutes(minutes: Long): String = "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"
 
     private fun dateKey(value: String): String = try {
         Instant.parse(value).atZone(moscow).format(dateFmt)
