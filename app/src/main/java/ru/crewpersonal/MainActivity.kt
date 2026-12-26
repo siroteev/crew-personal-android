@@ -147,7 +147,17 @@ class MainActivity : Activity() {
             let attempts = 0;
             const findAndFetch = function() {
               const entries = performance.getEntriesByType('resource').map(x => x.name);
-              const apiUrl = entries.find(x => x.includes('/gate/pers_area/api/v3/calendar/pilots'));
+              // Match the calendar endpoint exactly; do not accidentally select
+              // sibling endpoints such as /calendar/pilots/timer.
+              const calendarPath = '/gate/pers_area/api/v3/calendar/pilots';
+              const matches = entries.filter(x => {
+                try {
+                  const u = new URL(x);
+                  return u.origin === location.origin &&
+                    (u.pathname === calendarPath || u.pathname === calendarPath + '/');
+                } catch(e) { return false; }
+              });
+              const apiUrl = matches.length ? matches[matches.length - 1] : null;
               if (!apiUrl) {
                 attempts++;
                 if (attempts < 20) { setTimeout(findAndFetch, 1000); return; }
