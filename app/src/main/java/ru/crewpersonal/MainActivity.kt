@@ -142,7 +142,7 @@ class MainActivity : Activity() {
         val js = """(function(){
           try {
             const token = localStorage.getItem('JWT_TOKEN');
-            if (!token) { CrewBridge.onSchedule('', 'Не найден ключ авторизации. Войдите заново на сайте.'); return; }
+            if (!token) { CrewBridge.onSchedule('', 'Не найден ключ авторизации. Войдите заново на сайте.', 'Путь API: запрос не выполнялся\nHTTP: —'); return; }
             const auth = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
             let attempts = 0;
             const findAndFetch = function() {
@@ -151,16 +151,23 @@ class MainActivity : Activity() {
               if (!apiUrl) {
                 attempts++;
                 if (attempts < 20) { setTimeout(findAndFetch, 1000); return; }
-                CrewBridge.onSchedule('', 'Не нашёл запрос календаря в истории страницы. Открой календарь на сайте, затем вернись в CREW PERSONAL и нажми «Обновить расписание».');
+                CrewBridge.onSchedule('', 'Не найден запрос календаря в истории страницы. Открой календарь на сайте, затем вернись и нажми «Обновить расписание».', 'Путь API: не найден; HTTP: —');
                 return;
               }
+              const safePath = (function(){ try { return new URL(apiUrl).pathname; } catch(e) { return 'не удалось определить'; } })();
               fetch(apiUrl, { method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'} })
-                .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-                .then(t => CrewBridge.onSchedule(t, ''))
-                .catch(e => CrewBridge.onSchedule('', 'Ошибка запроса календаря: ' + e.message));
+                .then(r => {
+                  const meta = 'Путь API: ' + safePath + '\nHTTP: ' + r.status + '\nContent-Type: ' + (r.headers.get('content-type') || 'не указан');
+                  return r.text().then(t => ({text:t, meta:meta, ok:r.ok, status:r.status}));
+                })
+                .then(x => {
+                  if (!x.ok) { CrewBridge.onSchedule('', 'Ошибка запроса календаря: HTTP ' + x.status, x.meta); return; }
+                  CrewBridge.onSchedule(x.text, '', x.meta);
+                })
+                .catch(e => CrewBridge.onSchedule('', 'Ошибка запроса календаря: ' + e.message, 'Путь API: ' + safePath + '\nHTTP: ошибка сети'));
             };
             findAndFetch();
-          } catch(e) { CrewBridge.onSchedule('', 'Ошибка: ' + e.message); }
+          } catch(e) { CrewBridge.onSchedule('', 'Ошибка: ' + e.message, 'Путь API: неизвестен\nHTTP: —'); }
         })();"""
         web.evaluateJavascript(js, null)
     }
@@ -172,23 +179,23 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun onSchedule(json: String, error: String) {
+        fun onSchedule(json: String, error: String, meta: String) {
             runOnUiThread {
                 syncButton.isEnabled = true
                 if (error.isNotBlank()) {
-                    status.text = error
+                    status.text = error + "\n\n" + meta
                     return@runOnUiThread
                 }
                 try {
-                    renderSchedule(JSONObject(json))
+                    renderSchedule(JSONObject(json), meta)
                 } catch (e: Exception) {
-                    status.text = "Не удалось разобрать ответ календаря: ${e.message}"
+                    status.text = "Не удалось разобрать ответ календаря: ${e.message}\n\n" + meta
                 }
             }
         }
     }
 
-    private fun renderSchedule(root: JSONObject) {
+    private fun renderSchedule(root: JSONObject, meta: String) {
         scheduleList.removeAllViews()
         val payload = root.optJSONObject("payload") ?: root
         val activities = payload.optJSONArray("activities") ?: JSONArray()
@@ -204,10 +211,10 @@ class MainActivity : Activity() {
         }
         flights.sortBy { it.optString("startDateTime") }
         if (flights.isEmpty()) {
-            status.text = "Календарь получен, но рейсы не найдены.\n\nДиагностика структуры ответа (только названия полей и количества):\n" + describeStructure(root)
+            status.text = "Календарь получен, но рейсы не найдены.\n\n$meta\n\nДиагностика структуры ответа (только названия полей и количества):\n" + describeStructure(root)
             return
         }
-        status.text = "Загружено рейсов: ${flights.size}. Время отображается по Москве."
+        status.text = "Загружено рейсов: ${flights.size}. Время отображается по Москве.\n$meta"
         val grouped = flights.groupBy { dateKey(it.optString("startDateTime")) }
         for ((day, dayFlights) in grouped) {
             val heading = TextView(this).apply {
