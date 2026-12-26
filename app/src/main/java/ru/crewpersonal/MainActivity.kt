@@ -72,11 +72,7 @@ class MainActivity : Activity() {
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
-                if (url.startsWith(origin)) {
-                    view.evaluateJavascript("(function(){return !!localStorage.getItem('JWT_TOKEN')})()") { result ->
-                        if (result == "true") showDashboard()
-                    }
-                }
+                if (url.startsWith(origin)) startAuthWatcher(view)
             }
         }
         loginPanel.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -110,6 +106,27 @@ class MainActivity : Activity() {
         web.loadUrl("$origin/login")
     }
 
+    private fun startAuthWatcher(view: WebView) {
+        val js = """(function(){
+          try {
+            if (window.__crewAuthTimer) clearInterval(window.__crewAuthTimer);
+            let reported = false;
+            const check = function() {
+              try {
+                const token = localStorage.getItem('JWT_TOKEN');
+                if (token && token.length > 20 && !reported) {
+                  reported = true;
+                  CrewBridge.onAuthDetected();
+                }
+              } catch(e) {}
+            };
+            check();
+            window.__crewAuthTimer = setInterval(check, 1000);
+          } catch(e) {}
+        })();"""
+        view.evaluateJavascript(js, null)
+    }
+
     private fun showDashboard() {
         runOnUiThread {
             loginPanel.visibility = View.GONE
@@ -126,20 +143,34 @@ class MainActivity : Activity() {
           try {
             const token = localStorage.getItem('JWT_TOKEN');
             if (!token) { CrewBridge.onSchedule('', 'Не найден ключ авторизации. Войдите заново на сайте.'); return; }
-            const entries = performance.getEntriesByType('resource').map(x => x.name);
-            const apiUrl = entries.find(x => x.includes('/gate/pers_area/api/v3/calendar/pilots'));
-            if (!apiUrl) { CrewBridge.onSchedule('', 'Не удалось найти адрес запроса календаря в текущей сессии. Откройте календарь на сайте и нажмите обновить.'); return; }
             const auth = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
-            fetch(apiUrl, { method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'} })
-              .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-              .then(t => CrewBridge.onSchedule(t, ''))
-              .catch(e => CrewBridge.onSchedule('', 'Ошибка запроса календаря: ' + e.message));
+            let attempts = 0;
+            const findAndFetch = function() {
+              const entries = performance.getEntriesByType('resource').map(x => x.name);
+              const apiUrl = entries.find(x => x.includes('/gate/pers_area/api/v3/calendar/pilots'));
+              if (!apiUrl) {
+                attempts++;
+                if (attempts < 20) { setTimeout(findAndFetch, 1000); return; }
+                CrewBridge.onSchedule('', 'Не нашёл запрос календаря в истории страницы. Открой календарь на сайте, затем вернись в CREW PERSONAL и нажми «Обновить расписание».');
+                return;
+              }
+              fetch(apiUrl, { method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'} })
+                .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+                .then(t => CrewBridge.onSchedule(t, ''))
+                .catch(e => CrewBridge.onSchedule('', 'Ошибка запроса календаря: ' + e.message));
+            };
+            findAndFetch();
           } catch(e) { CrewBridge.onSchedule('', 'Ошибка: ' + e.message); }
         })();"""
         web.evaluateJavascript(js, null)
     }
 
     private inner class Bridge {
+        @JavascriptInterface
+        fun onAuthDetected() {
+            runOnUiThread { showDashboard() }
+        }
+
         @JavascriptInterface
         fun onSchedule(json: String, error: String) {
             runOnUiThread {
