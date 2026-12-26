@@ -11,8 +11,19 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.widget.FrameLayout
+import java.net.HttpURLConnection
+import java.net.URLEncoder
+import java.net.URL
+import java.io.File
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -272,21 +283,35 @@ class MainActivity : Activity() {
 
     private fun nextFlightCard(f: JSONObject): View {
         val number = f.optString("flightNum", f.optString("name", "Рейс"))
-        val dep = f.optString("departureAirport", "—")
-        val arr = f.optString("arrivalAirport", "—")
+        val dep = f.optString("departureAirport", "—").uppercase(Locale.ROOT)
+        val arr = f.optString("arrivalAirport", "—").uppercase(Locale.ROOT)
         val deadhead = f.optBoolean("deadhead", false)
         val turnout = parseInstant(f.optString("turnoutTime"))
         val start = formatTime(f.optString("startDateTime"))
         val end = formatTime(f.optString("endDateTime"))
+        val depCity = cityForAirport(dep)
+        val arrCity = cityForAirport(arr)
 
-        val card = LinearLayout(this).apply {
+        val card = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(12, 55, 91))
+                cornerRadius = dp(24).toFloat()
+            }
+            clipToOutline = true
+            elevation = dp(5).toFloat()
+        }
+        val photoBackground = CitySplitBackgroundView(this)
+        card.addView(photoBackground, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(18))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(12, 55, 91), Color.rgb(26, 112, 159))
+                intArrayOf(Color.argb(105, 5, 31, 56), Color.argb(125, 9, 67, 103))
             ).apply { cornerRadius = dp(24).toFloat() }
-            elevation = dp(5).toFloat()
         }
         val label = TextView(this).apply {
             text = "БЛИЖАЙШИЙ РЕЙС"
@@ -310,7 +335,7 @@ class MainActivity : Activity() {
         val kind = TextView(this).apply {
             text = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
             textSize = 13f
-            setTextColor(Color.rgb(220, 235, 247))
+            setTextColor(Color.rgb(230, 240, 248))
             setPadding(0, dp(5), 0, dp(14))
         }
         val countdown = TextView(this).apply {
@@ -323,19 +348,139 @@ class MainActivity : Activity() {
         val times = TextView(this).apply {
             text = "Вылет $start   ·   Прилёт $end"
             textSize = 14f
-            setTextColor(Color.rgb(225, 238, 248))
+            setTextColor(Color.rgb(235, 243, 250))
             setPadding(0, dp(14), 0, 0)
         }
-        card.addView(label)
-        card.addView(flight)
-        card.addView(route)
-        card.addView(kind)
-        card.addView(countdown)
-        card.addView(times)
+        content.addView(label)
+        content.addView(flight)
+        content.addView(route)
+        content.addView(kind)
+        content.addView(countdown)
+        content.addView(times)
+        card.addView(content, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ))
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.setMargins(dp(2), dp(12), dp(2), dp(8))
         card.layoutParams = lp
+        card.minimumHeight = dp(250)
+        loadCityPhotos(dep, depCity, arr, arrCity, photoBackground)
         return card
+    }
+
+    private fun cityForAirport(code: String): String = when (code) {
+        "SVO", "DME", "VKO", "ZIA" -> "Moscow"
+        "LED" -> "Saint Petersburg"
+        "AER" -> "Sochi"
+        "IKT" -> "Irkutsk"
+        "OVB" -> "Novosibirsk"
+        "CXR" -> "Krasnoyarsk"
+        "SVX" -> "Yekaterinburg"
+        "KZN" -> "Kazan"
+        "KGD" -> "Kaliningrad"
+        "KHV" -> "Khabarovsk"
+        "VVO" -> "Vladivostok"
+        "MRV" -> "Mineralnye Vody"
+        "UFA" -> "Ufa"
+        "ROV" -> "Rostov-on-Don"
+        "TJM" -> "Tyumen"
+        "KJA" -> "Krasnoyarsk"
+        else -> code
+    }
+
+    private fun loadCityPhotos(depCode: String, depCity: String, arrCode: String, arrCity: String,
+                               target: CitySplitBackgroundView) {
+        Thread {
+            val left = loadOrFindCityPhoto(depCode, depCity)
+            val right = loadOrFindCityPhoto(arrCode, arrCity)
+            runOnUiThread { target.setBitmaps(left, right) }
+        }.start()
+    }
+
+    // Stable per-airport cache: once selected, the city photo remains the same on later launches.
+    private fun loadOrFindCityPhoto(code: String, city: String): Bitmap? {
+        return try {
+            val dir = File(filesDir, "city_backgrounds").apply { mkdirs() }
+            val cached = File(dir, "$code.jpg")
+            if (cached.exists() && cached.length() > 2048) {
+                BitmapFactory.decodeFile(cached.absolutePath)?.let { return it }
+            }
+            val query = URLEncoder.encode("$city skyline landmark panorama", "UTF-8")
+            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$query&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url&iiurlwidth=1100&format=json"
+            val connection = (URL(api).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 12000
+                setRequestProperty("User-Agent", "CrewPersonalAndroid/1.0 (personal flight schedule app)")
+            }
+            val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
+            connection.disconnect()
+            val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages") ?: return null
+            val candidates = mutableListOf<String>()
+            val keys = pages.keys()
+            while (keys.hasNext()) {
+                val page = pages.optJSONObject(keys.next()) ?: continue
+                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                val thumb = info.optString("thumburl", info.optString("url", ""))
+                if (thumb.startsWith("https://")) candidates.add(thumb)
+            }
+            val imageUrl = candidates.firstOrNull() ?: return null
+            val imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 15000
+                setRequestProperty("User-Agent", "CrewPersonalAndroid/1.0")
+            }
+            val bytes = imageConnection.inputStream.use { it.readBytes() }
+            imageConnection.disconnect()
+            if (bytes.isEmpty()) return null
+            cached.writeBytes(bytes)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) { null }
+    }
+
+    private inner class CitySplitBackgroundView(context: android.content.Context) : View(context) {
+        private var leftBitmap: Bitmap? = null
+        private var rightBitmap: Bitmap? = null
+        private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(105, 5, 30, 52) }
+        private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(180, 220, 238, 248)
+            strokeWidth = dp(2).toFloat()
+        }
+        private val planePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = dp(25).toFloat()
+            textAlign = Paint.Align.CENTER
+        }
+
+        fun setBitmaps(left: Bitmap?, right: Bitmap?) {
+            leftBitmap = left
+            rightBitmap = right
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat(); val h = height.toFloat()
+            val split = Path().apply {
+                moveTo(w * 0.68f, 0f); lineTo(w, 0f); lineTo(w, h); lineTo(w * 0.32f, h); close()
+            }
+            drawCover(canvas, leftBitmap, RectF(0f, 0f, w, h))
+            canvas.save()
+            canvas.clipPath(split)
+            drawCover(canvas, rightBitmap, RectF(0f, 0f, w, h))
+            canvas.restore()
+            canvas.drawRect(0f, 0f, w, h, shadePaint)
+            canvas.drawLine(w * 0.68f, 0f, w * 0.32f, h, dividerPaint)
+            canvas.drawText("✈", w * 0.5f, h * 0.57f, planePaint)
+        }
+
+        private fun drawCover(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
+            if (bitmap == null) return
+            val scale = maxOf(bounds.width() / bitmap.width, bounds.height() / bitmap.height)
+            val dw = bitmap.width * scale; val dh = bitmap.height * scale
+            val left = bounds.centerX() - dw / 2f; val top = bounds.centerY() - dh / 2f
+            canvas.drawBitmap(bitmap, null, RectF(left, top, left + dw, top + dh), imagePaint)
+        }
     }
 
     private fun monthlySummary(flights: List<JSONObject>, monthDate: java.time.ZonedDateTime?): View {
