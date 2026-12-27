@@ -399,42 +399,107 @@ class MainActivity : Activity() {
 
     // Stable per-airport cache: once selected, the city photo remains the same on later launches.
     private fun loadOrFindCityPhoto(code: String, city: String): Bitmap? {
-        return try {
-            val dir = File(filesDir, "city_backgrounds").apply { mkdirs() }
-            val cached = File(dir, "$code.jpg")
-            if (cached.exists() && cached.length() > 2048) {
-                BitmapFactory.decodeFile(cached.absolutePath)?.let { return it }
+        val dir = File(filesDir, "city_backgrounds").apply { mkdirs() }
+        val cached = File(dir, "$code.jpg")
+        if (cached.exists() && cached.length() > 2048) {
+            BitmapFactory.decodeFile(cached.absolutePath)?.let { return it }
+        }
+
+        // Commons search can return weak or empty matches for a long phrase.
+        // Try a few focused queries and accept only actual image thumbnails.
+        val queries = listOf(
+            "$city landmark panorama",
+            "$city skyline",
+            "$city cityscape"
+        )
+
+        for (searchText in queries) {
+            var connection: HttpURLConnection? = null
+            try {
+                val params = listOf(
+                    "action=query",
+                    "generator=search",
+                    "gsrsearch=" + URLEncoder.encode(searchText, "UTF-8"),
+                    "gsrnamespace=6",
+                    "gsrwhat=text",
+                    "gsrlimit=20",
+                    "prop=imageinfo",
+                    "iiprop=url|mime|size",
+                    "iiurlwidth=1100",
+                    "format=json"
+                ).joinToString("&")
+                val api = "https://commons.wikimedia.org/w/api.php?$params"
+                connection = (URL(api).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12000
+                    readTimeout = 15000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty(
+                        "User-Agent",
+                        "CrewPersonalAndroid/1.0 (https://github.com/siroteev/crew-personal-android)"
+                    )
+                }
+
+                val codeHttp = connection.responseCode
+                if (codeHttp !in 200..299) {
+                    connection.disconnect()
+                    connection = null
+                    continue
+                }
+
+                val jsonText = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                connection.disconnect()
+                connection = null
+
+                val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages")
+                    ?: continue
+                val candidates = mutableListOf<String>()
+                val keys = pages.keys()
+                while (keys.hasNext()) {
+                    val page = pages.optJSONObject(keys.next()) ?: continue
+                    val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                    val mime = info.optString("mime", "")
+                    if (mime.isNotBlank() && !mime.startsWith("image/")) continue
+                    val thumb = info.optString("thumburl", "")
+                    if (thumb.startsWith("https://upload.wikimedia.org/")) {
+                        candidates.add(thumb)
+                    }
+                }
+
+                // Try candidates until a decodable bitmap is obtained.
+                for (imageUrl in candidates) {
+                    var imageConnection: HttpURLConnection? = null
+                    try {
+                        imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 12000
+                            readTimeout = 20000
+                            instanceFollowRedirects = true
+                            setRequestProperty(
+                                "User-Agent",
+                                "CrewPersonalAndroid/1.0 (https://github.com/siroteev/crew-personal-android)"
+                            )
+                        }
+                        if (imageConnection.responseCode !in 200..299) continue
+                        val bytes = imageConnection.inputStream.use { it.readBytes() }
+                        if (bytes.isEmpty()) continue
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+                        // Cache the successfully decoded image only; never cache an error/HTML response.
+                        cached.writeBytes(bytes)
+                        return bitmap
+                    } catch (_: Exception) {
+                        // Try the next Commons result.
+                    } finally {
+                        imageConnection?.disconnect()
+                    }
+                }
+            } catch (_: Exception) {
+                // Try the next search phrase.
+            } finally {
+                connection?.disconnect()
             }
-            val query = URLEncoder.encode("$city skyline landmark panorama", "UTF-8")
-            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$query&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url&iiurlwidth=1100&format=json"
-            val connection = (URL(api).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 9000
-                readTimeout = 12000
-                setRequestProperty("User-Agent", "CrewPersonalAndroid/1.0 (personal flight schedule app)")
-            }
-            val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
-            connection.disconnect()
-            val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages") ?: return null
-            val candidates = mutableListOf<String>()
-            val keys = pages.keys()
-            while (keys.hasNext()) {
-                val page = pages.optJSONObject(keys.next()) ?: continue
-                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                val thumb = info.optString("thumburl", info.optString("url", ""))
-                if (thumb.startsWith("https://")) candidates.add(thumb)
-            }
-            val imageUrl = candidates.firstOrNull() ?: return null
-            val imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 9000
-                readTimeout = 15000
-                setRequestProperty("User-Agent", "CrewPersonalAndroid/1.0")
-            }
-            val bytes = imageConnection.inputStream.use { it.readBytes() }
-            imageConnection.disconnect()
-            if (bytes.isEmpty()) return null
-            cached.writeBytes(bytes)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        } catch (_: Exception) { null }
+        }
+        return null
     }
 
     private inner class CitySplitBackgroundView(context: android.content.Context) : View(context) {
