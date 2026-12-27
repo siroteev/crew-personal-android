@@ -19,6 +19,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import java.net.HttpURLConnection
 import java.net.URLEncoder
@@ -44,8 +45,7 @@ class MainActivity : Activity() {
     private lateinit var dashboard: LinearLayout
     private lateinit var status: TextView
     private lateinit var scheduleList: LinearLayout
-    private lateinit var syncButton: Button
-    private lateinit var scheduleScroll: ScrollView
+    private lateinit var scheduleScroll: PullRefreshScrollView
     private lateinit var detailsPanel: LinearLayout
     private lateinit var detailsContent: LinearLayout
 
@@ -62,13 +62,36 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(244, 246, 249))
         }
-        val header = TextView(this).apply {
-            text = "CREW PERSONAL"
-            textSize = 23f
-            setTextColor(Color.rgb(25, 42, 62))
-            setPadding(dp(20), dp(18), dp(20), dp(12))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+            setBackgroundColor(Color.WHITE)
         }
+        val logo = TailLogoView(this)
+        header.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val brand = TextView(this).apply {
+            text = "CREW\\nPERSONAL"
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(20, 49, 76))
+            setLineSpacing(-dp(2).toFloat(), 1f)
+            setPadding(dp(10), 0, dp(6), 0)
+        }
+        header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val timezone = TextView(this).apply {
+            text = "МОСКВА ·\\nUTC+3"
+            textSize = 12f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(Color.rgb(40, 91, 133))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(231, 241, 250))
+                cornerRadius = dp(18).toFloat()
+            }
+        }
+        header.addView(timezone, LinearLayout.LayoutParams(dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(header)
 
         loginPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -100,18 +123,25 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         status = TextView(this).apply {
-            text = "Авторизация обнаружена. Загрузи расписание."
-            textSize = 14f
-            setTextColor(Color.rgb(70, 82, 96))
-            setPadding(dp(18), dp(6), dp(18), dp(10))
+            text = "Ожидание синхронизации"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(40, 112, 75))
+            setPadding(dp(13), dp(7), dp(13), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(226, 244, 233))
+                cornerRadius = dp(12).toFloat()
+            }
         }
-        syncButton = Button(this).apply {
-            text = "Обновить расписание"
-            setOnClickListener { loadSchedule() }
+        val statusWrap = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(7), dp(18), dp(5))
+            addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        dashboard.addView(status)
-        dashboard.addView(syncButton)
-        scheduleScroll = ScrollView(this)
+        dashboard.addView(statusWrap)
+        scheduleScroll = PullRefreshScrollView(this) {
+            loadSchedule()
+        }
         scheduleList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(20))
@@ -140,6 +170,83 @@ class MainActivity : Activity() {
         web.loadUrl("$origin/login")
     }
 
+    private fun setStatus(message: String, warning: Boolean) {
+        status.text = message
+        if (warning) {
+            status.setTextColor(Color.rgb(150, 67, 48))
+            status.background = GradientDrawable().apply {
+                setColor(Color.rgb(250, 235, 230))
+                cornerRadius = dp(12).toFloat()
+            }
+        } else {
+            status.setTextColor(Color.rgb(40, 112, 75))
+            status.background = GradientDrawable().apply {
+                setColor(Color.rgb(226, 244, 233))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+    }
+
+    private fun displayFlightNumber(raw: String): String {
+        val value = raw.trim()
+        if (value.isBlank()) return "SU"
+        return if (value.startsWith("SU", ignoreCase = true)) value.uppercase(Locale.ROOT)
+        else "SU $value"
+    }
+
+    private inner class PullRefreshScrollView(
+        context: android.content.Context,
+        private val onRefresh: () -> Unit
+    ) : ScrollView(context) {
+        private var downY = 0f
+        private var triggered = false
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.y
+                    triggered = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!triggered && scrollY == 0 && event.y - downY > dp(92)) {
+                        triggered = true
+                        onRefresh()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> triggered = false
+            }
+            return super.onTouchEvent(event)
+        }
+    }
+
+    private inner class TailLogoView(context: android.content.Context) : View(context) {
+        private val navy = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(22, 65, 99) }
+        private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val size = minOf(width, height).toFloat()
+            val cx = width / 2f
+            val cy = height / 2f
+            canvas.drawCircle(cx, cy, size * 0.48f, navy)
+            val tail = Path().apply {
+                moveTo(cx - size * .20f, cy + size * .25f)
+                lineTo(cx - size * .12f, cy - size * .23f)
+                lineTo(cx + size * .18f, cy - size * .34f)
+                lineTo(cx + size * .12f, cy + size * .20f)
+                close()
+            }
+            canvas.drawPath(tail, white)
+            val fin = Path().apply {
+                moveTo(cx - size * .08f, cy - size * .05f)
+                lineTo(cx + size * .27f, cy + size * .10f)
+                lineTo(cx + size * .18f, cy + size * .18f)
+                lineTo(cx - size * .10f, cy + size * .05f)
+                close()
+            }
+            canvas.drawPath(fin, white)
+        }
+    }
+
     private fun startAuthWatcher(view: WebView) {
         val js = """(function(){
           try {
@@ -165,14 +272,13 @@ class MainActivity : Activity() {
         runOnUiThread {
             loginPanel.visibility = View.GONE
             dashboard.visibility = View.VISIBLE
-            status.text = "Сессия найдена на устройстве. Загружаю календарь…"
+            setStatus("Синхронизирую расписание…", false)
             loadSchedule()
         }
     }
 
     private fun loadSchedule() {
-        syncButton.isEnabled = false
-        status.text = "Запрашиваю календарь из личного кабинета…"
+        setStatus("Синхронизирую расписание…", false)
         val js = """(function(){
           try {
             const token = localStorage.getItem('JWT_TOKEN');
@@ -225,7 +331,6 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onSchedule(json: String, error: String, meta: String) {
             runOnUiThread {
-                syncButton.isEnabled = true
                 if (error.isNotBlank()) {
                     status.text = error + "\n\n" + meta
                     return@runOnUiThread
@@ -272,11 +377,11 @@ class MainActivity : Activity() {
         }
         flights.sortBy { it.optString("startDateTime") }
         if (flights.isEmpty()) {
-            status.text = "Календарь получен, но рейсы не найдены."
+            setStatus("Календарь получен, рейсов нет", true)
             return
         }
 
-        status.text = "Загружено рейсов: ${flights.size} · Москва, UTC+3"
+        setStatus("Успешная синхронизация", false)
         val now = Instant.now()
         val next = flights.firstOrNull { parseInstant(it.optString("turnoutTime"))?.isAfter(now) == true }
             ?: flights.firstOrNull { parseInstant(it.optString("startDateTime"))?.isAfter(now) == true }
@@ -319,7 +424,7 @@ class MainActivity : Activity() {
     }
 
     private fun nextFlightCard(f: JSONObject): View {
-        val number = f.optString("flightNum", f.optString("name", "Рейс"))
+        val number = displayFlightNumber(f.optString("flightNum", f.optString("name", "Рейс")))
         val dep = f.optString("departureAirport", "—").uppercase(Locale.ROOT)
         val arr = f.optString("arrivalAirport", "—").uppercase(Locale.ROOT)
         val deadhead = f.optBoolean("deadhead", false)
@@ -682,7 +787,7 @@ class MainActivity : Activity() {
 
     private fun flightCard(f: JSONObject): View {
         val deadhead = f.optBoolean("deadhead", false)
-        val number = f.optString("flightNum", f.optString("name", "Рейс"))
+        val number = displayFlightNumber(f.optString("flightNum", f.optString("name", "Рейс")))
         val dep = f.optString("departureAirport", "—")
         val arr = f.optString("arrivalAirport", "—")
         val start = formatTime(f.optString("startDateTime"))
@@ -743,7 +848,6 @@ class MainActivity : Activity() {
     private fun showScheduleList() {
         detailsPanel.visibility = View.GONE
         scheduleScroll.visibility = View.VISIBLE
-        syncButton.visibility = View.VISIBLE
         status.visibility = View.VISIBLE
         scheduleScroll.requestLayout()
     }
@@ -755,11 +859,10 @@ class MainActivity : Activity() {
         detailsPanel.visibility = View.VISIBLE
         detailsPanel.bringToFront()
         detailsPanel.requestLayout()
-        syncButton.visibility = View.GONE
         status.visibility = View.GONE
 
         val title = TextView(this).apply {
-            text = "Подробности рейса ${f.optString("flightNum", f.optString("name", ""))}"
+            text = "Подробности рейса ${displayFlightNumber(f.optString("flightNum", f.optString("name", "")))}"
             textSize = 22f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(25, 42, 62))
@@ -786,7 +889,25 @@ class MainActivity : Activity() {
             const url = '/gate/pers_area/api/v3/flight_info?pairingId=' + encodeURIComponent(${org.json.JSONObject.quote(safePairingId)});
             fetch(url, {method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'}})
               .then(r => r.text().then(t => ({ok:r.ok, status:r.status, text:t})))
-              .then(x => { if (!x.ok) { CrewBridge.onFlightInfo('', 'HTTP ' + x.status); return; } CrewBridge.onFlightInfo(x.text, ''); })
+              .then(x => {
+                if (!x.ok) { CrewBridge.onFlightInfo('', 'HTTP ' + x.status); return; }
+                try {
+                  const data = JSON.parse(x.text);
+                  const keys = data && typeof data === 'object' ? Object.keys(data).join(', ') : typeof data;
+                  const payload = data && data.payload;
+                  const payloadInfo = payload && typeof payload === 'object'
+                    ? (Array.isArray(payload) ? 'array, элементов=' + payload.length : 'object, поля=' + Object.keys(payload).join(', '))
+                    : (payload === undefined ? 'отсутствует' : typeof payload);
+                  if (data.empty === true || !payload || (typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0)) {
+                    CrewBridge.onFlightInfo('', 'HTTP 200, но сервер вернул пустые подробности. Корневые поля: ' + keys + '. payload: ' + payloadInfo);
+                    return;
+                  }
+                } catch(e) {
+                  CrewBridge.onFlightInfo('', 'HTTP 200, ответ не является корректным JSON.');
+                  return;
+                }
+                CrewBridge.onFlightInfo(x.text, '');
+              })
               .catch(e => CrewBridge.onFlightInfo('', 'Ошибка сети: ' + e.message));
           } catch(e) { CrewBridge.onFlightInfo('', 'Ошибка: ' + e.message); }
         })();"""
@@ -797,7 +918,7 @@ class MainActivity : Activity() {
         detailsContent.removeAllViews()
         val payload = root.optJSONObject("payload") ?: JSONObject()
         if (root.optBoolean("empty", false) || payload.length() == 0) {
-            addDetailText("Подробности недоступны", "Сервер вернул пустой ответ.", true)
+            addDetailText("Подробности недоступны", "Сервер вернул пустой payload. Основное расписание загружено, но endpoint подробностей не предоставил данные. Нужна проверка параметров запроса.", true)
             return
         }
         val assignment = payload.optJSONObject("assignment")
