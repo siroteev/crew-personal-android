@@ -29,6 +29,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
@@ -68,8 +69,12 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(14), dp(18), dp(12))
             setBackgroundColor(Color.WHITE)
         }
-        val logo = TailLogoView(this)
-        header.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.crew_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "AF CREW"
+        }
+        header.addView(logo, LinearLayout.LayoutParams(dp(82), dp(54)))
         val brand = TextView(this).apply {
             text = "CREW\nPERSONAL"
             textSize = 18f
@@ -223,34 +228,6 @@ class MainActivity : Activity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> triggered = false
             }
             return super.onTouchEvent(event)
-        }
-    }
-
-    private inner class TailLogoView(context: android.content.Context) : View(context) {
-        private val navy = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(22, 65, 99) }
-        private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val size = minOf(width, height).toFloat()
-            val cx = width / 2f
-            val cy = height / 2f
-            canvas.drawCircle(cx, cy, size * 0.48f, navy)
-            val tail = Path().apply {
-                moveTo(cx - size * .20f, cy + size * .25f)
-                lineTo(cx - size * .12f, cy - size * .23f)
-                lineTo(cx + size * .18f, cy - size * .34f)
-                lineTo(cx + size * .12f, cy + size * .20f)
-                close()
-            }
-            canvas.drawPath(tail, white)
-            val fin = Path().apply {
-                moveTo(cx - size * .08f, cy - size * .05f)
-                lineTo(cx + size * .27f, cy + size * .10f)
-                lineTo(cx + size * .18f, cy + size * .18f)
-                lineTo(cx - size * .10f, cy + size * .05f)
-                close()
-            }
-            canvas.drawPath(fin, white)
         }
     }
 
