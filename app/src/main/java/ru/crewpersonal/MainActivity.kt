@@ -45,6 +45,9 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var scheduleList: LinearLayout
     private lateinit var syncButton: Button
+    private lateinit var scheduleScroll: ScrollView
+    private lateinit var detailsPanel: LinearLayout
+    private lateinit var detailsContent: LinearLayout
 
     private val moscow = ZoneId.of("Europe/Moscow")
     private val dateFmt = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
@@ -108,13 +111,30 @@ class MainActivity : Activity() {
         }
         dashboard.addView(status)
         dashboard.addView(syncButton)
-        val scroll = ScrollView(this)
+        scheduleScroll = ScrollView(this)
         scheduleList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(20))
         }
-        scroll.addView(scheduleList)
-        dashboard.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        scheduleScroll.addView(scheduleList)
+        dashboard.addView(scheduleScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        detailsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(12), dp(8), dp(12), dp(16))
+        }
+        val detailBack = Button(this).apply {
+            text = "← К расписанию"
+            setOnClickListener { showScheduleList() }
+        }
+        detailsPanel.addView(detailBack)
+        val detailScroll = ScrollView(this)
+        detailsContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        detailScroll.addView(detailsContent)
+        detailsPanel.addView(detailScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dashboard.addView(detailsPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
         root.addView(dashboard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         web.loadUrl("$origin/login")
@@ -214,6 +234,23 @@ class MainActivity : Activity() {
                     renderSchedule(JSONObject(json), meta)
                 } catch (e: Exception) {
                     status.text = "Не удалось разобрать ответ календаря: ${e.message}\n\n" + meta
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onFlightInfo(json: String, error: String) {
+            runOnUiThread {
+                if (error.isNotBlank()) {
+                    detailsContent.removeAllViews()
+                    addDetailText("Не удалось загрузить подробности рейса", error, true)
+                    return@runOnUiThread
+                }
+                try {
+                    renderFlightDetails(JSONObject(json))
+                } catch (e: Exception) {
+                    detailsContent.removeAllViews()
+                    addDetailText("Ошибка разбора ответа", e.message ?: "Неизвестная ошибка", true)
                 }
             }
         }
@@ -365,6 +402,7 @@ class MainActivity : Activity() {
         card.layoutParams = lp
         card.minimumHeight = dp(250)
         loadCityPhotos(dep, depCity, arr, arrCity, photoBackground)
+        setFlightClickTarget(card, f)
         return card
     }
 
@@ -682,10 +720,218 @@ class MainActivity : Activity() {
         card.addView(type)
         card.addView(route)
         card.addView(times)
+        setFlightClickTarget(card, f)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.setMargins(0, 0, 0, dp(9))
         card.layoutParams = lp
         return card
+    }
+
+    // Route taps from the card and all of its visual children to the same handler.
+    // This avoids a child view/background layer swallowing the touch event.
+    private fun setFlightClickTarget(view: View, flight: JSONObject) {
+        view.isClickable = true
+        view.isFocusable = true
+        view.setOnClickListener { openFlightDetails(flight) }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                setFlightClickTarget(view.getChildAt(i), flight)
+            }
+        }
+    }
+
+    private fun showScheduleList() {
+        detailsPanel.visibility = View.GONE
+        scheduleScroll.visibility = View.VISIBLE
+        syncButton.visibility = View.VISIBLE
+        status.visibility = View.VISIBLE
+        scheduleScroll.requestLayout()
+    }
+
+    private fun openFlightDetails(f: JSONObject) {
+        val pairingId = f.optString("pairingId", "")
+        detailsContent.removeAllViews()
+        scheduleScroll.visibility = View.GONE
+        detailsPanel.visibility = View.VISIBLE
+        detailsPanel.bringToFront()
+        detailsPanel.requestLayout()
+        syncButton.visibility = View.GONE
+        status.visibility = View.GONE
+
+        val title = TextView(this).apply {
+            text = "Подробности рейса ${f.optString("flightNum", f.optString("name", ""))}"
+            textSize = 22f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(25, 42, 62))
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        }
+        detailsContent.addView(title)
+        addDetailText("Маршрут", "${f.optString("departureAirport", "—")} → ${f.optString("arrivalAirport", "—")}")
+        addDetailText("Время", "${formatTime(f.optString("startDateTime"))} — ${formatTime(f.optString("endDateTime"))} · МСК")
+        addDetailText("Явка", "${formatTime(f.optString("turnoutTime"))} · МСК")
+        addDetailText("Статус", f.optString("status", "Не указан"))
+        addDetailText("Тип", if (f.optBoolean("deadhead", false)) "Пассажирский перелёт" else "Рабочий рейс")
+
+        if (pairingId.isBlank() || pairingId == "null") {
+            addDetailText("Дополнительные сведения", "Для этого рейса в календаре не найден pairingId. Подробный запрос выполнить нельзя.", true)
+            return
+        }
+        addDetailText("Загрузка", "Получаю подробности рейса и состав экипажа…")
+        val safePairingId = pairingId
+        val js = """(function(){
+          try {
+            const token = localStorage.getItem('JWT_TOKEN');
+            if (!token) { CrewBridge.onFlightInfo('', 'Не найдена авторизованная сессия. Войдите заново.'); return; }
+            const auth = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+            const url = '/gate/pers_area/api/v3/flight_info?pairingId=' + encodeURIComponent(${org.json.JSONObject.quote(safePairingId)});
+            fetch(url, {method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'}})
+              .then(r => r.text().then(t => ({ok:r.ok, status:r.status, text:t})))
+              .then(x => { if (!x.ok) { CrewBridge.onFlightInfo('', 'HTTP ' + x.status); return; } CrewBridge.onFlightInfo(x.text, ''); })
+              .catch(e => CrewBridge.onFlightInfo('', 'Ошибка сети: ' + e.message));
+          } catch(e) { CrewBridge.onFlightInfo('', 'Ошибка: ' + e.message); }
+        })();"""
+        web.evaluateJavascript(js, null)
+    }
+
+    private fun renderFlightDetails(root: JSONObject) {
+        detailsContent.removeAllViews()
+        val payload = root.optJSONObject("payload") ?: JSONObject()
+        if (root.optBoolean("empty", false) || payload.length() == 0) {
+            addDetailText("Подробности недоступны", "Сервер вернул пустой ответ.", true)
+            return
+        }
+        val assignment = payload.optJSONObject("assignment")
+        val flight = payload.optJSONObject("flight")
+        addDetailText("Информация о рейсе", "Данные из личного кабинета")
+        if (flight != null) addJsonFields("Рейс", flight)
+        if (assignment != null) addJsonFields("Назначение / pairing", assignment)
+
+        addCrewSection("Лётный экипаж", payload.optJSONArray("pilots"))
+        addCrewSection("Кабинный экипаж", payload.optJSONArray("stewards"))
+
+        val otherKeys = payload.keys().asSequence().toList().filterNot {
+            it in setOf("assignment", "flight", "pilots", "stewards", "messages", "reports", "passengers", "otherStuff")
+        }
+        if (otherKeys.isNotEmpty()) {
+            val extra = JSONObject()
+            for (key in otherKeys) extra.put(key, payload.opt(key))
+            addJsonFields("Дополнительные сведения", extra)
+        }
+        addDetailText("Примечание", "Показаны поля, которые вернул API. Некоторые сведения могут отсутствовать для отдельных рейсов.")
+    }
+
+    private fun addCrewSection(title: String, crew: JSONArray?) {
+        if (crew == null || crew.length() == 0) return
+        addSectionTitle(title)
+        for (i in 0 until crew.length()) {
+            val person = crew.optJSONObject(i) ?: continue
+            val name = person.optString("fullName", "Сотрудник")
+            val role = person.optString("role", "Должность не указана")
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = detailCardBackground()
+            }
+            val nameView = TextView(this).apply {
+                text = name
+                textSize = 16f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(25, 42, 62))
+            }
+            val roleView = TextView(this).apply {
+                text = role
+                textSize = 14f
+                setTextColor(Color.rgb(90, 103, 118))
+                setPadding(0, dp(4), 0, 0)
+            }
+            card.addView(nameView); card.addView(roleView)
+            val extras = person.keys().asSequence().toList().filterNot { it in setOf("fullName", "role", "employeeId", "id") }
+            for (key in extras) {
+                val value = person.opt(key)
+                if (value == null || value == JSONObject.NULL || value is JSONObject || value is JSONArray) continue
+                val line = TextView(this).apply {
+                    text = "${humanFieldName(key)}: $value"
+                    textSize = 13f
+                    setTextColor(Color.rgb(75, 87, 101))
+                    setPadding(0, dp(3), 0, 0)
+                }
+                card.addView(line)
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(2), dp(4), dp(2), dp(6))
+            detailsContent.addView(card, lp)
+        }
+    }
+
+    private fun addJsonFields(title: String, obj: JSONObject) {
+        addSectionTitle(title)
+        val skip = setOf("id", "employeeId", "pairingId")
+        for (key in obj.keys().asSequence().toList()) {
+            if (key in skip) continue
+            val value = obj.opt(key) ?: continue
+            if (value == JSONObject.NULL) continue
+            val rendered = when (value) {
+                is JSONObject -> value.keys().asSequence().toList().joinToString(", ")
+                is JSONArray -> "${value.length()} элементов"
+                else -> value.toString()
+            }
+            if (rendered.isBlank()) continue
+            addDetailText(humanFieldName(key), rendered)
+        }
+    }
+
+    private fun addSectionTitle(text: String) {
+        val view = TextView(this).apply {
+            this.text = text
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(25, 83, 125))
+            setPadding(dp(6), dp(16), dp(6), dp(8))
+        }
+        detailsContent.addView(view)
+    }
+
+    private fun addDetailText(label: String, value: String, warning: Boolean = false) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = detailCardBackground()
+        }
+        val labelView = TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTextColor(Color.rgb(112, 124, 137))
+        }
+        val valueView = TextView(this).apply {
+            text = value
+            textSize = 15f
+            setTextColor(if (warning) Color.rgb(160, 65, 45) else Color.rgb(30, 42, 58))
+            setPadding(0, dp(3), 0, 0)
+        }
+        card.addView(labelView); card.addView(valueView)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(dp(2), dp(3), dp(2), dp(5))
+        detailsContent.addView(card, lp)
+    }
+
+    private fun detailCardBackground(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.WHITE)
+        cornerRadius = dp(12).toFloat()
+        setStroke(dp(1), Color.rgb(225, 231, 236))
+    }
+
+    private fun humanFieldName(key: String): String {
+        val known = mapOf(
+            "flightNum" to "Номер рейса", "carrier" to "Перевозчик",
+            "departureAirport" to "Аэропорт вылета", "arrivalAirport" to "Аэропорт прилёта",
+            "startDateTime" to "Вылет", "endDateTime" to "Прилёт", "turnoutTime" to "Явка",
+            "deadhead" to "Пассажирский перелёт", "status" to "Статус", "type" to "Тип",
+            "name" to "Название", "fullName" to "ФИО", "role" to "Должность",
+            "phone" to "Телефон", "phoneNumber" to "Телефон", "email" to "Электронная почта",
+            "aircraft" to "Воздушное судно", "aircraftType" to "Тип ВС", "registration" to "Регистрация ВС",
+            "duration" to "Продолжительность", "crew" to "Экипаж", "base" to "База"
+        )
+        return known[key] ?: key.replace(Regex("([a-z])([A-Z])"), "\$1 \$2").replaceFirstChar { it.uppercase(Locale("ru")) }
     }
 
     private fun parseInstant(value: String): Instant? = try {
