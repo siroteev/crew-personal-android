@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         val logo = TailLogoView(this)
         header.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
         val brand = TextView(this).apply {
-            text = "CREW\\nPERSONAL"
+            text = "CREW\nPERSONAL"
             textSize = 18f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(20, 49, 76))
@@ -80,7 +80,7 @@ class MainActivity : Activity() {
         }
         header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val timezone = TextView(this).apply {
-            text = "МОСКВА ·\\nUTC+3"
+            text = "МОСКВА ·\nUTC+3"
             textSize = 12f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             setTextColor(Color.rgb(40, 91, 133))
@@ -172,6 +172,7 @@ class MainActivity : Activity() {
 
     private fun setStatus(message: String, warning: Boolean) {
         status.text = message
+        status.visibility = View.VISIBLE
         if (warning) {
             status.setTextColor(Color.rgb(150, 67, 48))
             status.background = GradientDrawable().apply {
@@ -183,6 +184,12 @@ class MainActivity : Activity() {
             status.background = GradientDrawable().apply {
                 setColor(Color.rgb(226, 244, 233))
                 cornerRadius = dp(12).toFloat()
+            }
+            // A successful-sync toast is temporary; errors remain visible.
+            if (message == "Успешная синхронизация") {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (status.text == message) status.visibility = View.GONE
+                }, 3500)
             }
         }
     }
@@ -899,7 +906,12 @@ class MainActivity : Activity() {
                     ? (Array.isArray(payload) ? 'array, элементов=' + payload.length : 'object, поля=' + Object.keys(payload).join(', '))
                     : (payload === undefined ? 'отсутствует' : typeof payload);
                   if (data.empty === true || !payload || (typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0)) {
-                    CrewBridge.onFlightInfo('', 'HTTP 200, но сервер вернул пустые подробности. Корневые поля: ' + keys + '. payload: ' + payloadInfo);
+                    const bodyStatus = data && data.status !== undefined ? String(data.status).slice(0, 120) : 'не указан';
+                    const bodyError = data && data.error !== undefined
+                      ? (typeof data.error === 'string' ? data.error : JSON.stringify(data.error)).slice(0, 500)
+                      : 'не указан';
+                    const bodyPath = data && data.path !== undefined ? String(data.path).split('?')[0].slice(0, 180) : 'не указан';
+                    CrewBridge.onFlightInfo('', 'HTTP ' + x.status + '. Статус сервера: ' + bodyStatus + '. Ошибка: ' + bodyError + '. Путь: ' + bodyPath + '. Корневые поля: ' + keys + '. payload: ' + payloadInfo);
                     return;
                   }
                 } catch(e) {
