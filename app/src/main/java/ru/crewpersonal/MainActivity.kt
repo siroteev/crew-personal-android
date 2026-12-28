@@ -2,8 +2,6 @@ package ru.crewpersonal
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -51,7 +49,6 @@ class MainActivity : Activity() {
     private lateinit var scheduleScroll: PullRefreshScrollView
     private lateinit var detailsPanel: LinearLayout
     private lateinit var detailsContent: LinearLayout
-    private var detailsDeadhead: Boolean = false
 
     private val moscow = ZoneId.of("Europe/Moscow")
     private val dateFmt = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
@@ -334,13 +331,15 @@ class MainActivity : Activity() {
         fun onFlightInfo(json: String, error: String) {
             runOnUiThread {
                 if (error.isNotBlank()) {
-                    addDetailText("", "Не удалось загрузить состав экипажа.", true)
+                    detailsContent.removeAllViews()
+                    addDetailText("Не удалось загрузить подробности рейса", error, true)
                     return@runOnUiThread
                 }
                 try {
                     renderFlightDetails(JSONObject(json))
                 } catch (e: Exception) {
-                    addDetailText("", "Не удалось обработать данные экипажа.", true)
+                    detailsContent.removeAllViews()
+                    addDetailText("Ошибка разбора ответа", e.message ?: "Неизвестная ошибка", true)
                 }
             }
         }
@@ -789,12 +788,26 @@ class MainActivity : Activity() {
             }
             elevation = dp(2).toFloat()
         }
-        val type = TextView(this).apply {
-            text = (if (deadhead) "ПАССАЖИРСКИЙ" else "РАБОЧИЙ") + "  ·  $number"
-            textSize = 13f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(if (deadhead) Color.rgb(145, 155, 165) else Color.rgb(25, 95, 145))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        val type = TextView(this).apply {
+            text = number
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(30, 42, 58))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val flightIcon = ImageView(this).apply {
+            setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
+            contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(dp(82), dp(66))
+        }
+        header.addView(type)
+        header.addView(flightIcon)
         val route = TextView(this).apply {
             text = "$dep  →  $arr"
             textSize = 23f
@@ -807,7 +820,7 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(Color.rgb(95, 105, 118))
         }
-        card.addView(type)
+        card.addView(header)
         card.addView(route)
         card.addView(times)
         setFlightClickTarget(card, f)
@@ -839,8 +852,6 @@ class MainActivity : Activity() {
 
     private fun openFlightDetails(f: JSONObject) {
         val pairingId = f.optString("pairingId", "")
-        val flightId = f.optString("id", "")
-        detailsDeadhead = f.optBoolean("deadhead", false)
         detailsContent.removeAllViews()
         scheduleScroll.visibility = View.GONE
         detailsPanel.visibility = View.VISIBLE
@@ -848,14 +859,28 @@ class MainActivity : Activity() {
         detailsPanel.requestLayout()
         status.visibility = View.GONE
 
-        val number = displayFlightNumber(f.optString("flightNum", f.optString("name", "")))
-        addSectionTitle("Рейс SU$number")
-        addDetailText("Дата", dateKey(f.optString("startDateTime")))
-        addDetailText("", "${formatTime(f.optString("startDateTime"))} — ${formatTime(f.optString("endDateTime"))} · МСК")
-        addDetailText("", "${f.optString("departureAirport", "—").uppercase(Locale.ROOT)}  →  ${f.optString("arrivalAirport", "—").uppercase(Locale.ROOT)}")
+        val title = TextView(this).apply {
+            text = "Подробности рейса ${displayFlightNumber(f.optString("flightNum", f.optString("name", "")))}"
+            textSize = 22f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(25, 42, 62))
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        }
+        detailsContent.addView(title)
+        addDetailText("Маршрут", "${f.optString("departureAirport", "—")} → ${f.optString("arrivalAirport", "—")}")
+        addDetailText("Время", "${formatTime(f.optString("startDateTime"))} — ${formatTime(f.optString("endDateTime"))} · МСК")
+        addDetailText("Явка", "${formatTime(f.optString("turnoutTime"))} · МСК")
+        addDetailText("Статус", f.optString("status", "Не указан"))
+        addDetailText("Тип", if (f.optBoolean("deadhead", false)) "Пассажирский перелёт" else "Рабочий рейс")
 
-        if (pairingId.isBlank() || pairingId == "null" || flightId.isBlank() || flightId == "null") {
-            addDetailText("", "Не удалось загрузить состав экипажа.", true)
+        if (pairingId.isBlank() || pairingId == "null") {
+            addDetailText("Дополнительные сведения", "Для этого рейса в календаре не найден pairingId. Подробный запрос выполнить нельзя.", true)
+            return
+        }
+        addDetailText("Загрузка", "Получаю подробности рейса и состав экипажа…")
+        val flightId = f.optString("id", "")
+        if (flightId.isBlank() || flightId == "null") {
+            addDetailText("Дополнительные сведения", "Для этого рейса в календаре не найден flightId. Подробный запрос выполнить нельзя.", true)
             return
         }
         val safePairingId = pairingId
@@ -872,60 +897,69 @@ class MainActivity : Activity() {
                 if (!x.ok) { CrewBridge.onFlightInfo('', 'HTTP ' + x.status); return; }
                 try {
                   const data = JSON.parse(x.text);
+                  const keys = data && typeof data === 'object' ? Object.keys(data).join(', ') : typeof data;
                   const payload = data && data.payload;
-                  if (data.empty === true || !payload || (typeof payload === 'object' && Object.keys(payload).length === 0)) {
-                    CrewBridge.onFlightInfo('', 'Состав экипажа пока недоступен.'); return;
+                  const payloadInfo = payload && typeof payload === 'object'
+                    ? (Array.isArray(payload) ? 'array, элементов=' + payload.length : 'object, поля=' + Object.keys(payload).join(', '))
+                    : (payload === undefined ? 'отсутствует' : typeof payload);
+                  if (data.empty === true || !payload || (typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0)) {
+                    const bodyStatus = data && data.status !== undefined ? String(data.status).slice(0, 120) : 'не указан';
+                    const bodyError = data && data.error !== undefined
+                      ? (typeof data.error === 'string' ? data.error : JSON.stringify(data.error)).slice(0, 500)
+                      : 'не указан';
+                    const bodyPath = data && data.path !== undefined ? String(data.path).split('?')[0].slice(0, 180) : 'не указан';
+                    CrewBridge.onFlightInfo('', 'HTTP ' + x.status + '. Статус сервера: ' + bodyStatus + '. Ошибка: ' + bodyError + '. Путь: ' + bodyPath + '. Корневые поля: ' + keys + '. payload: ' + payloadInfo);
+                    return;
                   }
-                } catch(e) { CrewBridge.onFlightInfo('', 'Некорректный ответ сервера.'); return; }
+                } catch(e) {
+                  CrewBridge.onFlightInfo('', 'HTTP 200, ответ не является корректным JSON.');
+                  return;
+                }
                 CrewBridge.onFlightInfo(x.text, '');
               })
               .catch(e => CrewBridge.onFlightInfo('', 'Ошибка сети: ' + e.message));
-          } catch(e) { CrewBridge.onFlightInfo('', 'Ошибка загрузки экипажа.'); }
+          } catch(e) { CrewBridge.onFlightInfo('', 'Ошибка: ' + e.message); }
         })();"""
         web.evaluateJavascript(js, null)
     }
 
     private fun renderFlightDetails(root: JSONObject) {
-        // The flight summary is rendered immediately in openFlightDetails; append crew data here.
+        detailsContent.removeAllViews()
         val payload = root.optJSONObject("payload") ?: JSONObject()
         if (root.optBoolean("empty", false) || payload.length() == 0) {
-            addDetailText("", "Состав экипажа пока недоступен.", true)
+            addDetailText("Подробности недоступны", "Сервер вернул пустой payload. Основное расписание загружено, но endpoint подробностей не предоставил данные. Нужна проверка параметров запроса.", true)
             return
         }
+        val assignment = payload.optJSONObject("assignment")
         val flight = payload.optJSONObject("flight")
-        if (detailsDeadhead && flight != null) {
-            val aircraftType = firstJsonString(flight, "aircraftType", "aircraft", "aircraftModel", "type")
-            if (aircraftType.isNotBlank()) addDetailText("Тип ВС", aircraftType)
+        addDetailText("Информация о рейсе", "Данные из личного кабинета")
+        if (flight != null) addJsonFields("Рейс", flight)
+        if (assignment != null) addJsonFields("Назначение / pairing", assignment)
+
+        addCrewSection("Лётный экипаж", payload.optJSONArray("pilots"))
+        addCrewSection("Кабинный экипаж", payload.optJSONArray("stewards"))
+
+        val otherKeys = payload.keys().asSequence().toList().filterNot {
+            it in setOf("assignment", "flight", "pilots", "stewards", "messages", "reports", "passengers", "otherStuff")
         }
-        val pilots = payload.optJSONArray("pilots")
-        val stewards = payload.optJSONArray("stewards")
-        if ((pilots == null || pilots.length() == 0) && (stewards == null || stewards.length() == 0)) {
-            addDetailText("", "Состав экипажа не указан.", true)
-            return
+        if (otherKeys.isNotEmpty()) {
+            val extra = JSONObject()
+            for (key in otherKeys) extra.put(key, payload.opt(key))
+            addJsonFields("Дополнительные сведения", extra)
         }
-        addSectionTitle("Экипаж")
-        addCrewPeople(pilots)
-        addCrewPeople(stewards)
+        addDetailText("Примечание", "Показаны поля, которые вернул API. Некоторые сведения могут отсутствовать для отдельных рейсов.")
     }
 
-    private fun firstJsonString(obj: JSONObject, vararg keys: String): String {
-        for (key in keys) {
-            val value = obj.optString(key, "").trim()
-            if (value.isNotBlank() && value != "null") return value
-        }
-        return ""
-    }
-
-    private fun addCrewPeople(crew: JSONArray?) {
-        if (crew == null) return
+    private fun addCrewSection(title: String, crew: JSONArray?) {
+        if (crew == null || crew.length() == 0) return
+        addSectionTitle(title)
         for (i in 0 until crew.length()) {
             val person = crew.optJSONObject(i) ?: continue
-            val name = firstJsonString(person, "fullName", "name").ifBlank { "Сотрудник" }
-            val role = firstJsonString(person, "role", "rank", "assignmentRank", "position").ifBlank { "Экипаж" }
-            val phone = firstJsonString(person, "personalPhone", "phone", "phoneNumber")
+            val name = person.optString("fullName", "Сотрудник")
+            val role = person.optString("role", "Должность не указана")
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
                 background = detailCardBackground()
             }
             val nameView = TextView(this).apply {
@@ -937,26 +971,21 @@ class MainActivity : Activity() {
             val roleView = TextView(this).apply {
                 text = role
                 textSize = 14f
-                setTextColor(Color.rgb(25, 83, 125))
-                setPadding(0, dp(3), 0, dp(5))
+                setTextColor(Color.rgb(90, 103, 118))
+                setPadding(0, dp(4), 0, 0)
             }
-            card.addView(nameView)
-            card.addView(roleView)
-            if (phone.isNotBlank()) {
-                val phoneView = TextView(this).apply {
-                    text = "Телефон: $phone  ☎"
-                    textSize = 14f
-                    setTextColor(Color.rgb(25, 105, 160))
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        val dial = phone.filter { it.isDigit() || it == '+' }
-                        if (dial.isNotBlank()) {
-                            try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dial"))) } catch (_: Exception) { }
-                        }
-                    }
+            card.addView(nameView); card.addView(roleView)
+            val extras = person.keys().asSequence().toList().filterNot { it in setOf("fullName", "role", "employeeId", "id") }
+            for (key in extras) {
+                val value = person.opt(key)
+                if (value == null || value == JSONObject.NULL || value is JSONObject || value is JSONArray) continue
+                val line = TextView(this).apply {
+                    text = "${humanFieldName(key)}: $value"
+                    textSize = 13f
+                    setTextColor(Color.rgb(75, 87, 101))
+                    setPadding(0, dp(3), 0, 0)
                 }
-                card.addView(phoneView)
+                card.addView(line)
             }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.setMargins(dp(2), dp(4), dp(2), dp(6))
