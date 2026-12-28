@@ -864,13 +864,19 @@ class MainActivity : Activity() {
             return
         }
         addDetailText("Загрузка", "Получаю подробности рейса и состав экипажа…")
+        val flightId = f.optString("id", "")
+        if (flightId.isBlank() || flightId == "null") {
+            addDetailText("Дополнительные сведения", "Для этого рейса в календаре не найден flightId. Подробный запрос выполнить нельзя.", true)
+            return
+        }
         val safePairingId = pairingId
+        val safeFlightId = flightId
         val js = """(function(){
           try {
             const token = localStorage.getItem('JWT_TOKEN');
             if (!token) { CrewBridge.onFlightInfo('', 'Не найдена авторизованная сессия. Войдите заново.'); return; }
             const auth = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
-            const url = '/gate/pers_area/api/v3/flight_info?pairingId=' + encodeURIComponent(${org.json.JSONObject.quote(safePairingId)});
+            const url = '/gate/pers_area/api/v3/calendar/pilots/flight_info?pairingId=' + encodeURIComponent(${org.json.JSONObject.quote(safePairingId)}) + '&flightId=' + encodeURIComponent(${org.json.JSONObject.quote(safeFlightId)});
             fetch(url, {method:'GET', headers:{'Authorization':auth, 'Accept':'application/json'}})
               .then(r => r.text().then(t => ({ok:r.ok, status:r.status, text:t})))
               .then(x => {
