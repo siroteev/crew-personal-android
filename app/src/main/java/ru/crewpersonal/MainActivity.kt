@@ -109,6 +109,10 @@ class MainActivity : Activity() {
         loginPanel.addView(loginText)
         web = WebView(this)
         web.settings.javaScriptEnabled = true
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = true
+        web.settings.textZoom = 85
+        web.setInitialScale(85)
         web.settings.domStorageEnabled = true
         web.settings.databaseEnabled = true
         web.settings.allowFileAccess = false
@@ -776,11 +780,10 @@ class MainActivity : Activity() {
         val arr = f.optString("arrivalAirport", "—")
         val start = formatTime(f.optString("startDateTime"))
         val end = formatTime(f.optString("endDateTime"))
-        val turnout = formatTime(f.optString("turnoutTime"))
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(10), dp(14), dp(11))
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = dp(17).toFloat()
@@ -804,7 +807,7 @@ class MainActivity : Activity() {
             contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            layoutParams = LinearLayout.LayoutParams(dp(82), dp(66))
+            layoutParams = LinearLayout.LayoutParams(dp(112), dp(82))
         }
         header.addView(type)
         header.addView(flightIcon)
@@ -813,10 +816,10 @@ class MainActivity : Activity() {
             textSize = 23f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(30, 42, 58))
-            setPadding(0, dp(7), 0, dp(5))
+            setPadding(0, dp(1), 0, dp(2))
         }
         val times = TextView(this).apply {
-            text = "$start — $end   ·   Явка $turnout МСК"
+            text = "$start — $end"
             textSize = 14f
             setTextColor(Color.rgb(95, 105, 118))
         }
@@ -869,7 +872,6 @@ class MainActivity : Activity() {
         detailsContent.addView(title)
         addDetailText("Маршрут", "${f.optString("departureAirport", "—")} → ${f.optString("arrivalAirport", "—")}")
         addDetailText("Время", "${formatTime(f.optString("startDateTime"))} — ${formatTime(f.optString("endDateTime"))} · МСК")
-        addDetailText("Явка", "${formatTime(f.optString("turnoutTime"))} · МСК")
         addDetailText("Статус", f.optString("status", "Не указан"))
         addDetailText("Тип", if (f.optBoolean("deadhead", false)) "Пассажирский перелёт" else "Рабочий рейс")
 
