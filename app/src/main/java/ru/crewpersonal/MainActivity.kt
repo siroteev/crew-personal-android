@@ -783,7 +783,7 @@ class MainActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(11))
+            setPadding(dp(12), dp(6), dp(12), dp(7))
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = dp(17).toFloat()
@@ -807,20 +807,20 @@ class MainActivity : Activity() {
             contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            layoutParams = LinearLayout.LayoutParams(dp(112), dp(82))
+            layoutParams = LinearLayout.LayoutParams(dp(126), dp(88))
         }
         header.addView(type)
         header.addView(flightIcon)
         val route = TextView(this).apply {
             text = "$dep  →  $arr"
-            textSize = 23f
+            textSize = 21f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(30, 42, 58))
-            setPadding(0, dp(1), 0, dp(2))
+            setPadding(0, 0, 0, 0)
         }
         val times = TextView(this).apply {
             text = "$start — $end"
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.rgb(95, 105, 118))
         }
         card.addView(header)
@@ -929,36 +929,69 @@ class MainActivity : Activity() {
         detailsContent.removeAllViews()
         val payload = root.optJSONObject("payload") ?: JSONObject()
         if (root.optBoolean("empty", false) || payload.length() == 0) {
-            addDetailText("Подробности недоступны", "Сервер вернул пустой payload. Основное расписание загружено, но endpoint подробностей не предоставил данные. Нужна проверка параметров запроса.", true)
+            addDetailText("Подробности недоступны", "Сервер не вернул данные по этому рейсу.", true)
             return
         }
-        val assignment = payload.optJSONObject("assignment")
-        val flight = payload.optJSONObject("flight")
-        addDetailText("Информация о рейсе", "Данные из личного кабинета")
-        if (flight != null) addJsonFields("Рейс", flight)
-        if (assignment != null) addJsonFields("Назначение / pairing", assignment)
 
-        addCrewSection("Лётный экипаж", payload.optJSONArray("pilots"))
-        addCrewSection("Кабинный экипаж", payload.optJSONArray("stewards"))
+        val flight = payload.optJSONObject("flight") ?: JSONObject()
+        val assignment = payload.optJSONObject("assignment") ?: JSONObject()
+        val flightNum = displayFlightNumber(
+            flight.optString("flightNum", flight.optString("name", "Рейс"))
+        )
+        val departure = flight.optString("departureAirport", "—")
+        val arrival = flight.optString("arrivalAirport", "—")
+        val departureTime = formatTime(flight.optString("departureDateTime",
+            flight.optString("startDateTime", "—")))
+        val arrivalTime = formatTime(flight.optString("arrivalDateTime",
+            flight.optString("endDateTime", "—")))
+        val dateRaw = flight.optString("departureDateTime",
+            flight.optString("startDateTime", ""))
+        val dateLabel = formatDate(dateRaw)
 
-        val otherKeys = payload.keys().asSequence().toList().filterNot {
-            it in setOf("assignment", "flight", "pilots", "stewards", "messages", "reports", "passengers", "otherStuff")
+        val heading = TextView(this).apply {
+            text = "Рейс $flightNum"
+            textSize = 24f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(30, 42, 58))
+            setPadding(dp(6), dp(10), dp(6), dp(8))
         }
-        if (otherKeys.isNotEmpty()) {
-            val extra = JSONObject()
-            for (key in otherKeys) extra.put(key, payload.opt(key))
-            addJsonFields("Дополнительные сведения", extra)
+        detailsContent.addView(heading)
+        if (dateLabel.isNotBlank()) addDetailText("Дата", dateLabel)
+        addDetailText("Время", "$departureTime — $arrivalTime")
+        addDetailText("Маршрут", "$departure → $arrival")
+
+        // For passenger flights show the aircraft type; working flights are on the user's regular type.
+        if (flight.optBoolean("deadhead", false)) {
+            val aircraft = flight.optString("aircraftType",
+                flight.optString("aircraft", ""))
+            if (aircraft.isNotBlank()) addDetailText("Тип ВС", aircraft)
         }
-        addDetailText("Примечание", "Показаны поля, которые вернул API. Некоторые сведения могут отсутствовать для отдельных рейсов.")
+
+        val crewAdded = addCrewSection("Экипаж", payload.optJSONArray("pilots"),
+            payload.optJSONArray("stewards"))
+        if (!crewAdded) addDetailText("Экипаж", "Состав экипажа пока не предоставлен.")
     }
 
-    private fun addCrewSection(title: String, crew: JSONArray?) {
-        if (crew == null || crew.length() == 0) return
+    private fun addCrewSection(title: String, pilots: JSONArray?, stewards: JSONArray?): Boolean {
+        val total = (pilots?.length() ?: 0) + (stewards?.length() ?: 0)
+        if (total == 0) return false
         addSectionTitle(title)
+        addCrewPeople(pilots)
+        addCrewPeople(stewards)
+        return true
+    }
+
+    private fun addCrewPeople(crew: JSONArray?) {
+        if (crew == null) return
         for (i in 0 until crew.length()) {
             val person = crew.optJSONObject(i) ?: continue
             val name = person.optString("fullName", "Сотрудник")
             val role = person.optString("role", "Должность не указана")
+            val phone = sequenceOf("personalPhone", "phone", "phoneNumber", "mobilePhone")
+                .map { person.optString(it, "") }
+                .firstOrNull { it.isNotBlank() }
+                ?: ""
+
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -974,24 +1007,51 @@ class MainActivity : Activity() {
                 text = role
                 textSize = 14f
                 setTextColor(Color.rgb(90, 103, 118))
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(3), 0, 0)
             }
-            card.addView(nameView); card.addView(roleView)
-            val extras = person.keys().asSequence().toList().filterNot { it in setOf("fullName", "role", "employeeId", "id") }
-            for (key in extras) {
-                val value = person.opt(key)
-                if (value == null || value == JSONObject.NULL || value is JSONObject || value is JSONArray) continue
-                val line = TextView(this).apply {
-                    text = "${humanFieldName(key)}: $value"
-                    textSize = 13f
-                    setTextColor(Color.rgb(75, 87, 101))
-                    setPadding(0, dp(3), 0, 0)
+            card.addView(nameView)
+            card.addView(roleView)
+
+            if (phone.isNotBlank()) {
+                val phoneView = TextView(this).apply {
+                    text = "Телефон: $phone"
+                    textSize = 14f
+                    setTextColor(Color.rgb(25, 95, 145))
+                    setPadding(0, dp(5), 0, 0)
+                    paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        try {
+                            startActivity(android.content.Intent(
+                                android.content.Intent.ACTION_DIAL,
+                                android.net.Uri.parse("tel:" + phone.replace(Regex("[^+0-9]"), ""))
+                            ))
+                        } catch (_: Exception) { }
+                    }
                 }
-                card.addView(line)
+                card.addView(phoneView)
             }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             lp.setMargins(dp(2), dp(4), dp(2), dp(6))
             detailsContent.addView(card, lp)
+        }
+    }
+
+    private fun formatDate(value: String): String {
+        if (value.isBlank()) return ""
+        return try {
+            val instant = java.time.Instant.parse(value)
+            val date = instant.atZone(java.time.ZoneOffset.UTC).toLocalDate()
+            val formatter = java.time.format.DateTimeFormatter.ofPattern(
+                "d MMMM yyyy", java.util.Locale("ru")
+            )
+            date.format(formatter)
+        } catch (_: Exception) {
+            value.substringBefore("T")
         }
     }
 
