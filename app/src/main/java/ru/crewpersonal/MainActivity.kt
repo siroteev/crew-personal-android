@@ -17,6 +17,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -550,11 +551,14 @@ class MainActivity : Activity() {
         }
         fun timeTile(value: String): TextView = TextView(this).apply {
             text = value
-            textSize = 18f
+            textSize = 17f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            isSingleLine = true
+            includeFontPadding = false
+            minWidth = dp(70)
+            setPadding(dp(5), dp(8), dp(5), dp(8))
             background = GradientDrawable().apply {
                 setColor(Color.argb(30, 255, 255, 255))
                 setStroke(dp(1), Color.argb(145, 205, 225, 242))
@@ -564,9 +568,9 @@ class MainActivity : Activity() {
         timeRow.addView(timeTile(start))
         val separator = TextView(this).apply {
             text = "–"
-            textSize = 20f
+            textSize = 18f
             setTextColor(Color.WHITE)
-            setPadding(dp(7), 0, dp(7), 0)
+            setPadding(dp(3), 0, dp(3), 0)
         }
         timeRow.addView(separator)
         timeRow.addView(timeTile(end))
@@ -647,24 +651,34 @@ class MainActivity : Activity() {
 
             // Upper city is slightly larger and shifted left; lower city sits close to
             // the right edge while remaining fully inside the rounded card.
-            val topBounds = RectF(w * 0.625f, h * 0.045f, w * 0.965f, h * 0.405f)
-            val bottomBounds = RectF(w * 0.645f, h * 0.625f, w * 0.975f, h * 0.955f)
+            val topBounds = RectF(w * 0.555f, h * 0.045f, w * 0.895f, h * 0.375f)
+            val bottomBounds = RectF(w * 0.645f, h * 0.585f, w * 0.975f, h * 0.885f)
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
             textPaint.textSize = dp(10).toFloat()
-            canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(10), textPaint)
-            canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(10), textPaint)
+            canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(11), textPaint)
+            canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(11), textPaint)
 
-            // Curved flight path and a plane angled from the upper city to the lower one.
+            // A fine, fading contrail that follows the aircraft from the upper city
+            // toward the lower city; the tail is transparent and the plane end is bright.
+            val planeX = w * 0.855f
+            val planeY = h * 0.505f
             val path = Path().apply {
                 moveTo(w * 0.735f, h * 0.425f)
-                cubicTo(w * 0.80f, h * 0.445f, w * 0.82f, h * 0.485f, w * 0.855f, h * 0.515f)
+                cubicTo(w * 0.775f, h * 0.445f, w * 0.815f, h * 0.475f, planeX - dp(7), planeY - dp(3))
             }
+            planePaint.strokeWidth = dp(2).toFloat()
+            planePaint.shader = android.graphics.LinearGradient(
+                w * 0.735f, h * 0.425f, planeX, planeY,
+                intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(90, 255, 255, 255), Color.WHITE),
+                floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP
+            )
             canvas.drawPath(path, planePaint)
+            planePaint.shader = null
             canvas.save()
-            canvas.rotate(43f, w * 0.855f, h * 0.515f)
-            canvas.drawText("✈", w * 0.855f, h * 0.515f, planeTextPaint)
+            canvas.rotate(43f, planeX, planeY)
+            canvas.drawText("✈", planeX, planeY, planeTextPaint)
             canvas.restore()
         }
 
