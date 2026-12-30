@@ -493,7 +493,7 @@ class MainActivity : Activity() {
             clipToOutline = true
             elevation = dp(5).toFloat()
         }
-        val photoBackground = CitySplitBackgroundView(this)
+        val photoBackground = CitySplitBackgroundView(this, dep, arr)
         card.addView(photoBackground, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -557,7 +557,6 @@ class MainActivity : Activity() {
         lp.setMargins(dp(2), dp(12), dp(2), dp(8))
         card.layoutParams = lp
         card.minimumHeight = dp(250)
-        loadCityPhotos(dep, depCity, arr, arrCity, photoBackground)
         setFlightClickTarget(card, f)
         return card
     }
@@ -696,49 +695,70 @@ class MainActivity : Activity() {
         return null
     }
 
-    private inner class CitySplitBackgroundView(context: android.content.Context) : View(context) {
-        private var leftBitmap: Bitmap? = null
-        private var rightBitmap: Bitmap? = null
+    private inner class CitySplitBackgroundView(
+        context: android.content.Context,
+        private val departureCode: String,
+        private val arrivalCode: String
+    ) : View(context) {
         private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(105, 5, 30, 52) }
-        private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(180, 220, 238, 248)
-            strokeWidth = dp(2).toFloat()
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
         }
         private val planePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = dp(25).toFloat()
+            textSize = dp(24).toFloat()
             textAlign = Paint.Align.CENTER
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
         }
-
-        fun setBitmaps(left: Bitmap?, right: Bitmap?) {
-            leftBitmap = left
-            rightBitmap = right
-            invalidate()
-        }
+        private val departureBitmap: Bitmap? = cityBitmap(departureCode)
+        private val arrivalBitmap: Bitmap? = cityBitmap(arrivalCode)
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width.toFloat(); val h = height.toFloat()
-            val split = Path().apply {
-                moveTo(w * 0.68f, 0f); lineTo(w, 0f); lineTo(w, h); lineTo(w * 0.32f, h); close()
-            }
-            drawCover(canvas, leftBitmap, RectF(0f, 0f, w, h))
-            canvas.save()
-            canvas.clipPath(split)
-            drawCover(canvas, rightBitmap, RectF(0f, 0f, w, h))
-            canvas.restore()
-            canvas.drawRect(0f, 0f, w, h, shadePaint)
-            canvas.drawLine(w * 0.68f, 0f, w * 0.32f, h, dividerPaint)
-            canvas.drawText("✈", w * 0.5f, h * 0.57f, planePaint)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            // City illustrations occupy the right side, leaving the flight information clear on the left.
+            val imageLeft = w * 0.60f
+            val imageRight = w * 0.97f
+            val imageWidth = imageRight - imageLeft
+            val imageHeight = h * 0.265f
+            val topBounds = RectF(imageLeft, h * 0.035f, imageRight, h * 0.035f + imageHeight)
+            val bottomBounds = RectF(imageLeft, h * 0.505f, imageRight, h * 0.505f + imageHeight)
+
+            drawCityImage(canvas, departureBitmap, topBounds)
+            drawCityImage(canvas, arrivalBitmap, bottomBounds)
+
+            textPaint.textSize = dp(11).toFloat()
+            canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(13), textPaint)
+            canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(13), textPaint)
+            canvas.drawText("✈", w * 0.80f, h * 0.48f, planePaint)
         }
 
-        private fun drawCover(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
+        private fun cityBitmap(code: String): Bitmap? {
+            val resource = when (code.uppercase(Locale.ROOT)) {
+                "SVO", "DME", "VKO", "ZIA" -> R.drawable.city_moscow
+                "OVB" -> R.drawable.city_novosibirsk
+                else -> 0
+            }
+            if (resource == 0) return null
+            return try { BitmapFactory.decodeResource(resources, resource) } catch (_: Exception) { null }
+        }
+
+        private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
             if (bitmap == null) return
-            val scale = maxOf(bounds.width() / bitmap.width, bounds.height() / bitmap.height)
-            val dw = bitmap.width * scale; val dh = bitmap.height * scale
-            val left = bounds.centerX() - dw / 2f; val top = bounds.centerY() - dh / 2f
-            canvas.drawBitmap(bitmap, null, RectF(left, top, left + dw, top + dh), imagePaint)
+            val scale = minOf(bounds.width() / bitmap.width, bounds.height() / bitmap.height)
+            val dw = bitmap.width * scale
+            val dh = bitmap.height * scale
+            val target = RectF(
+                bounds.centerX() - dw / 2f,
+                bounds.centerY() - dh / 2f,
+                bounds.centerX() + dw / 2f,
+                bounds.centerY() + dh / 2f
+            )
+            canvas.drawBitmap(bitmap, null, target, imagePaint)
         }
     }
 
