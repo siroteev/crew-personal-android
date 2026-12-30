@@ -111,8 +111,8 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.useWideViewPort = true
         web.settings.loadWithOverviewMode = true
-        web.settings.textZoom = 85
-        web.setInitialScale(85)
+        web.settings.textZoom = 100
+        web.setInitialScale(0)
         web.settings.domStorageEnabled = true
         web.settings.databaseEnabled = true
         web.settings.allowFileAccess = false
@@ -121,7 +121,25 @@ class MainActivity : Activity() {
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
-                if (url.startsWith(origin)) startAuthWatcher(view)
+                if (url.startsWith(origin)) {
+                    view.evaluateJavascript("""(function(){
+                      try {
+                        var meta=document.querySelector('meta[name=viewport]');
+                        if(!meta){meta=document.createElement('meta');meta.name='viewport';document.head.appendChild(meta);}
+                        meta.content='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+                        document.documentElement.style.width='100%';
+                        document.body.style.maxWidth='100%';
+                        document.body.style.overflowX='hidden';
+                        var fit=function(){
+                          var w=document.documentElement.scrollWidth;
+                          var vw=document.documentElement.clientWidth;
+                          if(w>vw+2){document.documentElement.style.zoom=(vw/w).toString();}
+                        };
+                        setTimeout(fit,250); setTimeout(fit,900);
+                      } catch(e){}
+                    })();""", null)
+                    startAuthWatcher(view)
+                }
             }
         }
         loginPanel.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -215,23 +233,65 @@ class MainActivity : Activity() {
         private val onRefresh: () -> Unit
     ) : ScrollView(context) {
         private var downY = 0f
-        private var triggered = false
+        private var pullDistance = 0f
+        private var refreshing = false
+        private val maxPull = dp(76).toFloat()
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(3).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            color = Color.rgb(35, 111, 158)
+        }
+
+        init { overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            if (pullDistance > 0f) canvas.save()
+            if (pullDistance > 0f) canvas.translate(0f, pullDistance)
+            super.dispatchDraw(canvas)
+            if (pullDistance > 0f) canvas.restore()
+            if (pullDistance > dp(5)) {
+                val cx = width / 2f
+                val cy = dp(30).toFloat()
+                val radius = dp(10).toFloat()
+                val startAngle = if (refreshing) ((android.os.SystemClock.uptimeMillis() / 4L) % 360L).toFloat() else -90f
+                val sweep = if (refreshing) 260f else (pullDistance / maxPull * 275f).coerceAtLeast(35f)
+                canvas.drawArc(cx-radius, cy-radius, cx+radius, cy+radius, startAngle, sweep, false, paint)
+                if (refreshing) postInvalidateDelayed(16)
+            }
+        }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downY = event.y
-                    triggered = false
-                }
+                MotionEvent.ACTION_DOWN -> downY = event.y
                 MotionEvent.ACTION_MOVE -> {
-                    if (!triggered && scrollY == 0 && event.y - downY > dp(92)) {
-                        triggered = true
-                        onRefresh()
+                    if (scrollY == 0 && !refreshing) {
+                        val dy = event.y - downY
+                        if (dy > 0) {
+                            pullDistance = (dy * 0.48f).coerceAtMost(maxPull)
+                            invalidate()
+                        }
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> triggered = false
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!refreshing && pullDistance >= dp(54)) {
+                        refreshing = true
+                        pullDistance = dp(58).toFloat()
+                        invalidate()
+                        onRefresh()
+                    } else if (!refreshing) {
+                        pullDistance = 0f
+                        invalidate()
+                    }
+                }
             }
             return super.onTouchEvent(event)
+        }
+
+        fun finishRefresh() {
+            refreshing = false
+            pullDistance = 0f
+            invalidate()
         }
     }
 
@@ -321,12 +381,15 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (error.isNotBlank()) {
                     status.text = error + "\n\n" + meta
+                    if (::scheduleScroll.isInitialized) scheduleScroll.finishRefresh()
                     return@runOnUiThread
                 }
                 try {
                     renderSchedule(JSONObject(json), meta)
                 } catch (e: Exception) {
                     status.text = "Не удалось разобрать ответ календаря: ${e.message}\n\n" + meta
+                } finally {
+                    if (::scheduleScroll.isInitialized) scheduleScroll.finishRefresh()
                 }
             }
         }
@@ -782,8 +845,9 @@ class MainActivity : Activity() {
         val end = formatTime(f.optString("endDateTime"))
 
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(6), dp(12), dp(7))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(11), dp(12), dp(11))
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = dp(17).toFloat()
@@ -791,41 +855,41 @@ class MainActivity : Activity() {
             }
             elevation = dp(2).toFloat()
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val type = TextView(this).apply {
+        val numberView = TextView(this).apply {
             text = number
             textSize = 17f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(30, 42, 58))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val flightIcon = ImageView(this).apply {
-            setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
-            contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            layoutParams = LinearLayout.LayoutParams(dp(126), dp(88))
-        }
-        header.addView(type)
-        header.addView(flightIcon)
         val route = TextView(this).apply {
             text = "$dep  →  $arr"
-            textSize = 21f
+            textSize = 20f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(30, 42, 58))
-            setPadding(0, 0, 0, 0)
+            setPadding(0, dp(5), 0, dp(2))
         }
         val times = TextView(this).apply {
             text = "$start — $end"
             textSize = 13f
             setTextColor(Color.rgb(95, 105, 118))
         }
-        card.addView(header)
-        card.addView(route)
-        card.addView(times)
+        textColumn.addView(numberView)
+        textColumn.addView(route)
+        textColumn.addView(times)
+        val flightIcon = ImageView(this).apply {
+            setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
+            contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(dp(112), dp(88))
+        }
+        card.addView(textColumn)
+        card.addView(flightIcon)
         setFlightClickTarget(card, f)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.setMargins(0, 0, 0, dp(9))
@@ -1126,10 +1190,6 @@ class MainActivity : Activity() {
         return known[key] ?: key.replace(Regex("([a-z])([A-Z])"), "\$1 \$2").replaceFirstChar { it.uppercase(Locale("ru")) }
     }
 
-    private fun parseInstant(value: String): Instant? = try {
-        Instant.parse(value)
-    } catch (_: Exception) { null }
-
     private fun formatDurationCountdown(duration: java.time.Duration): String {
         val days = duration.toDays()
         val hours = duration.toHours() % 24
@@ -1143,9 +1203,19 @@ class MainActivity : Activity() {
         Instant.parse(value).atZone(moscow).format(dateFmt)
     } catch (_: Exception) { value.take(10) }
 
-    private fun formatTime(value: String): String = try {
-        Instant.parse(value).atZone(moscow).format(timeFmt)
-    } catch (_: Exception) { "—" }
+    private fun parseInstant(value: String): Instant? {
+        if (value.isBlank()) return null
+        try { return Instant.parse(value) } catch (_: Exception) { }
+        try {
+            val normalized = value.replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
+            return java.time.OffsetDateTime.parse(normalized).toInstant()
+        } catch (_: Exception) { }
+        try { return java.time.LocalDateTime.parse(value).atZone(moscow).toInstant() }
+        catch (_: Exception) { }
+        return null
+    }
+
+    private fun formatTime(value: String): String = parseInstant(value)?.atZone(moscow)?.format(timeFmt) ?: "—"
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
