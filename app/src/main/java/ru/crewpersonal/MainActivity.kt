@@ -114,7 +114,7 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.useWideViewPort = true
         web.settings.loadWithOverviewMode = true
-        web.settings.textZoom = 100
+        web.settings.textZoom = 95
         web.setInitialScale(0)
         web.settings.domStorageEnabled = true
         web.settings.databaseEnabled = true
@@ -129,7 +129,7 @@ class MainActivity : Activity() {
                       try {
                         var meta=document.querySelector('meta[name=viewport]');
                         if(!meta){meta=document.createElement('meta');meta.name='viewport';document.head.appendChild(meta);}
-                        meta.content='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+                        meta.content='width=device-width, initial-scale=0.90, maximum-scale=1.0, user-scalable=no';
                         document.documentElement.style.width='100%';
                         document.body.style.maxWidth='100%';
                         document.body.style.overflowX='hidden';
@@ -668,8 +668,8 @@ class MainActivity : Activity() {
             // down and right so the end of the fading line meets the tail.
             val trailEndX = w * 0.855f
             val trailEndY = h * 0.505f
-            val planeX = w * 0.875f
-            val planeY = h * 0.525f
+            val planeX = w * 0.850f
+            val planeY = h * 0.545f
             val path = Path().apply {
                 moveTo(w * 0.735f, h * 0.425f)
                 cubicTo(w * 0.775f, h * 0.445f, w * 0.815f, h * 0.475f, trailEndX - dp(7), trailEndY - dp(3))
