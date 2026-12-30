@@ -488,8 +488,6 @@ class MainActivity : Activity() {
         val turnout = parseInstant(f.optString("turnoutTime"))
         val start = formatTime(f.optString("startDateTime"))
         val end = formatTime(f.optString("endDateTime"))
-        val depCity = cityForAirport(dep)
-        val arrCity = cityForAirport(arr)
 
         val card = FrameLayout(this).apply {
             background = GradientDrawable().apply {
@@ -499,15 +497,16 @@ class MainActivity : Activity() {
             clipToOutline = true
             elevation = dp(5).toFloat()
         }
-        val photoBackground = CitySplitBackgroundView(this, dep, arr)
-        card.addView(photoBackground, FrameLayout.LayoutParams(
+
+        // The illustration layer is explicitly full-size and drawn behind the text.
+        val cityLayer = CitySplitBackgroundView(this, dep, arr)
+        card.addView(cityLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            // Keep the widget as one continuous card; no second translucent panel.
+            setPadding(dp(20), dp(16), dp(8), dp(14))
             setBackgroundColor(Color.TRANSPARENT)
         }
         val label = TextView(this).apply {
@@ -521,7 +520,7 @@ class MainActivity : Activity() {
             textSize = 29f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setPadding(0, dp(7), 0, 0)
+            setPadding(0, dp(5), 0, 0)
         }
         val route = TextView(this).apply {
             text = "$dep  →  $arr"
@@ -533,7 +532,7 @@ class MainActivity : Activity() {
             text = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
             textSize = 12f
             setTextColor(Color.rgb(230, 240, 248))
-            setPadding(0, dp(4), 0, dp(10))
+            setPadding(0, dp(3), 0, dp(7))
         }
         val countdown = TextView(this).apply {
             val remaining = turnout?.let { java.time.Duration.between(Instant.now(), it).coerceAtLeast(java.time.Duration.ZERO) }
@@ -542,25 +541,50 @@ class MainActivity : Activity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
         }
-        val times = TextView(this).apply {
-            text = "$start  —  $end"
-            textSize = 14f
-            setTextColor(Color.rgb(235, 243, 250))
-            setPadding(0, dp(9), 0, 0)
+
+        // Larger, legible digital time tiles instead of a thin text line.
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
         }
+        fun timeTile(value: String): TextView = TextView(this).apply {
+            text = value
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(30, 255, 255, 255))
+                setStroke(dp(1), Color.argb(145, 205, 225, 242))
+                cornerRadius = dp(13).toFloat()
+            }
+        }
+        timeRow.addView(timeTile(start))
+        val separator = TextView(this).apply {
+            text = "–"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setPadding(dp(7), 0, dp(7), 0)
+        }
+        timeRow.addView(separator)
+        timeRow.addView(timeTile(end))
+
         content.addView(label)
         content.addView(flight)
         content.addView(route)
         content.addView(kind)
         content.addView(countdown)
-        content.addView(times)
+        content.addView(timeRow)
         card.addView(content, FrameLayout.LayoutParams(
-            (resources.displayMetrics.widthPixels - dp(40)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
+            (resources.displayMetrics.widthPixels - dp(40)) * 58 / 100,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
         ))
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280))
         lp.setMargins(dp(2), dp(12), dp(2), dp(8))
         card.layoutParams = lp
-        card.minimumHeight = dp(250)
         setFlightClickTarget(card, f)
         return card
     }
@@ -599,38 +623,48 @@ class MainActivity : Activity() {
         }
         private val planePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = dp(24).toFloat()
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
+        }
+        private val planeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = dp(27).toFloat()
             textAlign = Paint.Align.CENTER
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
         }
         private val departureBitmap: Bitmap? = cityBitmap(departureCode)
         private val arrivalBitmap: Bitmap? = cityBitmap(arrivalCode)
 
+        init { setWillNotDraw(false) }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
-            // City illustrations occupy the right side, leaving the flight information clear on the left.
-            // Both city illustrations use the same large frame. The departure city
-            // is nudged left and the arrival city right to create a clear flight path.
-            val imageLeft = w * 0.60f
-            val imageRight = w * 0.96f
-            // The upper city is enlarged; the lower city is slightly smaller and kept inside the card.
-            val topHeight = h * 0.35f
-            val bottomHeight = h * 0.27f
-            val topBounds = RectF(imageLeft - dp(17), h * 0.015f, imageRight - dp(17), h * 0.015f + topHeight)
-            val bottomBounds = RectF(imageLeft + dp(8), h * 0.59f, imageRight + dp(8), h * 0.59f + bottomHeight)
+            if (w <= 0f || h <= 0f) return
 
+            // Upper city is slightly larger and shifted left; lower city sits close to
+            // the right edge while remaining fully inside the rounded card.
+            val topBounds = RectF(w * 0.625f, h * 0.045f, w * 0.965f, h * 0.405f)
+            val bottomBounds = RectF(w * 0.645f, h * 0.625f, w * 0.975f, h * 0.955f)
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
-            textPaint.textSize = dp(11).toFloat()
-            canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(12), textPaint)
-            canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(12), textPaint)
-            // The aircraft points diagonally from the upper departure city to the lower arrival city.
+            textPaint.textSize = dp(10).toFloat()
+            canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(10), textPaint)
+            canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(10), textPaint)
+
+            // Curved flight path and a plane angled from the upper city to the lower one.
+            val path = Path().apply {
+                moveTo(w * 0.735f, h * 0.425f)
+                cubicTo(w * 0.80f, h * 0.445f, w * 0.82f, h * 0.485f, w * 0.855f, h * 0.515f)
+            }
+            canvas.drawPath(path, planePaint)
             canvas.save()
-            canvas.rotate(90f, w * 0.80f, h * 0.49f)
-            canvas.drawText("✈", w * 0.80f, h * 0.49f, planePaint)
+            canvas.rotate(43f, w * 0.855f, h * 0.515f)
+            canvas.drawText("✈", w * 0.855f, h * 0.515f, planeTextPaint)
             canvas.restore()
         }
 
@@ -657,7 +691,6 @@ class MainActivity : Activity() {
                     val r = Color.red(pixel)
                     val g = Color.green(pixel)
                     val b = Color.blue(pixel)
-                    // Treat near-white outer background as empty, retaining coloured clouds/details.
                     if (!(r > 246 && g > 246 && b > 246)) {
                         if (x < left) left = x
                         if (x > right) right = x
