@@ -541,13 +541,15 @@ class MainActivity : Activity() {
             textSize = 17f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
+            // A little more breathing room before the scheduled departure/arrival time.
+            setPadding(0, 0, 0, dp(7))
         }
 
         // Larger, legible digital time tiles instead of a thin text line.
         val timeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(11), 0, 0)
         }
         fun timeTile(value: String): TextView = TextView(this).apply {
             text = value
@@ -662,15 +664,19 @@ class MainActivity : Activity() {
 
             // A fine, fading contrail that follows the aircraft from the upper city
             // toward the lower city; the tail is transparent and the plane end is bright.
-            val planeX = w * 0.855f
-            val planeY = h * 0.505f
+            // Keep the contrail exactly where it is; move only the aircraft slightly
+            // down and right so the end of the fading line meets the tail.
+            val trailEndX = w * 0.855f
+            val trailEndY = h * 0.505f
+            val planeX = w * 0.875f
+            val planeY = h * 0.525f
             val path = Path().apply {
                 moveTo(w * 0.735f, h * 0.425f)
-                cubicTo(w * 0.775f, h * 0.445f, w * 0.815f, h * 0.475f, planeX - dp(7), planeY - dp(3))
+                cubicTo(w * 0.775f, h * 0.445f, w * 0.815f, h * 0.475f, trailEndX - dp(7), trailEndY - dp(3))
             }
             planePaint.strokeWidth = dp(2).toFloat()
             planePaint.shader = android.graphics.LinearGradient(
-                w * 0.735f, h * 0.425f, planeX, planeY,
+                w * 0.735f, h * 0.425f, trailEndX, trailEndY,
                 intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(90, 255, 255, 255), Color.WHITE),
                 floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP
             )
