@@ -42,6 +42,7 @@ import java.util.Locale
 class MainActivity : Activity() {
     private val origin = "https://crew-pers-area.aeroflot.ru"
     private lateinit var web: WebView
+    private var webReady = false
     private lateinit var loginPanel: LinearLayout
     private lateinit var dashboard: LinearLayout
     private lateinit var status: TextView
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
         }
         loginPanel.addView(loginText)
         web = WebView(this)
+        webReady = true
         web.settings.javaScriptEnabled = true
         web.settings.useWideViewPort = true
         web.settings.loadWithOverviewMode = true
@@ -370,6 +372,10 @@ class MainActivity : Activity() {
         web.evaluateJavascript(js, null)
     }
 
+    private fun finishScheduleRefresh() {
+        if (this::scheduleScroll.isInitialized) scheduleScroll.finishRefresh()
+    }
+
     private inner class Bridge {
         @JavascriptInterface
         fun onAuthDetected() {
@@ -381,7 +387,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (error.isNotBlank()) {
                     status.text = error + "\n\n" + meta
-                    if (::scheduleScroll.isInitialized) scheduleScroll.finishRefresh()
+                    finishScheduleRefresh()
                     return@runOnUiThread
                 }
                 try {
@@ -389,7 +395,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     status.text = "Не удалось разобрать ответ календаря: ${e.message}\n\n" + meta
                 } finally {
-                    if (::scheduleScroll.isInitialized) scheduleScroll.finishRefresh()
+                    finishScheduleRefresh()
                 }
             }
         }
@@ -579,120 +585,6 @@ class MainActivity : Activity() {
         "TJM" -> "Tyumen"
         "KJA" -> "Krasnoyarsk"
         else -> code
-    }
-
-    private fun loadCityPhotos(depCode: String, depCity: String, arrCode: String, arrCity: String,
-                               target: CitySplitBackgroundView) {
-        Thread {
-            val left = loadOrFindCityPhoto(depCode, depCity)
-            val right = loadOrFindCityPhoto(arrCode, arrCity)
-            runOnUiThread { target.setBitmaps(left, right) }
-        }.start()
-    }
-
-    // Stable per-airport cache: once selected, the city photo remains the same on later launches.
-    private fun loadOrFindCityPhoto(code: String, city: String): Bitmap? {
-        val dir = File(filesDir, "city_backgrounds").apply { mkdirs() }
-        val cached = File(dir, "$code.jpg")
-        if (cached.exists() && cached.length() > 2048) {
-            BitmapFactory.decodeFile(cached.absolutePath)?.let { return it }
-        }
-
-        // Commons search can return weak or empty matches for a long phrase.
-        // Try a few focused queries and accept only actual image thumbnails.
-        val queries = listOf(
-            "$city landmark panorama",
-            "$city skyline",
-            "$city cityscape"
-        )
-
-        for (searchText in queries) {
-            var connection: HttpURLConnection? = null
-            try {
-                val params = listOf(
-                    "action=query",
-                    "generator=search",
-                    "gsrsearch=" + URLEncoder.encode(searchText, "UTF-8"),
-                    "gsrnamespace=6",
-                    "gsrwhat=text",
-                    "gsrlimit=20",
-                    "prop=imageinfo",
-                    "iiprop=url|mime|size",
-                    "iiurlwidth=1100",
-                    "format=json"
-                ).joinToString("&")
-                val api = "https://commons.wikimedia.org/w/api.php?$params"
-                connection = (URL(api).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 12000
-                    readTimeout = 15000
-                    instanceFollowRedirects = true
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty(
-                        "User-Agent",
-                        "CrewPersonalAndroid/1.0 (https://github.com/siroteev/crew-personal-android)"
-                    )
-                }
-
-                val codeHttp = connection.responseCode
-                if (codeHttp !in 200..299) {
-                    connection.disconnect()
-                    connection = null
-                    continue
-                }
-
-                val jsonText = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                connection.disconnect()
-                connection = null
-
-                val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages")
-                    ?: continue
-                val candidates = mutableListOf<String>()
-                val keys = pages.keys()
-                while (keys.hasNext()) {
-                    val page = pages.optJSONObject(keys.next()) ?: continue
-                    val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                    val mime = info.optString("mime", "")
-                    if (mime.isNotBlank() && !mime.startsWith("image/")) continue
-                    val thumb = info.optString("thumburl", "")
-                    if (thumb.startsWith("https://upload.wikimedia.org/")) {
-                        candidates.add(thumb)
-                    }
-                }
-
-                // Try candidates until a decodable bitmap is obtained.
-                for (imageUrl in candidates) {
-                    var imageConnection: HttpURLConnection? = null
-                    try {
-                        imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 12000
-                            readTimeout = 20000
-                            instanceFollowRedirects = true
-                            setRequestProperty(
-                                "User-Agent",
-                                "CrewPersonalAndroid/1.0 (https://github.com/siroteev/crew-personal-android)"
-                            )
-                        }
-                        if (imageConnection.responseCode !in 200..299) continue
-                        val bytes = imageConnection.inputStream.use { it.readBytes() }
-                        if (bytes.isEmpty()) continue
-                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
-                        // Cache the successfully decoded image only; never cache an error/HTML response.
-                        cached.writeBytes(bytes)
-                        return bitmap
-                    } catch (_: Exception) {
-                        // Try the next Commons result.
-                    } finally {
-                        imageConnection?.disconnect()
-                    }
-                }
-            } catch (_: Exception) {
-                // Try the next search phrase.
-            } finally {
-                connection?.disconnect()
-            }
-        }
-        return null
     }
 
     private inner class CitySplitBackgroundView(
@@ -1241,12 +1133,12 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack() && loginPanel.visibility == View.VISIBLE) web.goBack()
+        if (webReady && web.canGoBack() && loginPanel.visibility == View.VISIBLE) web.goBack()
         else super.onBackPressed()
     }
 
     override fun onDestroy() {
-        if (::web.isInitialized) web.destroy()
+        if (webReady) web.destroy()
         super.onDestroy()
     }
 }
