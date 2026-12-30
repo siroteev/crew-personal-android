@@ -506,11 +506,9 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(105, 5, 31, 56), Color.argb(125, 9, 67, 103))
-            ).apply { cornerRadius = dp(24).toFloat() }
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            // Keep the widget as one continuous card; no second translucent panel.
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val label = TextView(this).apply {
             text = "БЛИЖАЙШИЙ РЕЙС"
@@ -539,7 +537,7 @@ class MainActivity : Activity() {
         }
         val countdown = TextView(this).apply {
             val remaining = turnout?.let { java.time.Duration.between(Instant.now(), it).coerceAtLeast(java.time.Duration.ZERO) }
-            text = "До явки · ${remaining?.let { formatDurationCountdown(it) } ?: "Время явки уточняется"}"
+            text = "До явки\n${remaining?.let { formatDurationCountdown(it) } ?: "Время явки уточняется"}"
             textSize = 17f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -557,7 +555,7 @@ class MainActivity : Activity() {
         content.addView(countdown)
         content.addView(times)
         card.addView(content, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+            (resources.displayMetrics.widthPixels - dp(40)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
         ))
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.setMargins(dp(2), dp(12), dp(2), dp(8))
@@ -615,11 +613,13 @@ class MainActivity : Activity() {
             // City illustrations occupy the right side, leaving the flight information clear on the left.
             // Both city illustrations use the same large frame. The departure city
             // is nudged left and the arrival city right to create a clear flight path.
-            val imageLeft = w * 0.59f
-            val imageRight = w * 0.99f
-            val imageHeight = h * 0.30f
-            val topBounds = RectF(imageLeft - dp(13), h * 0.025f, imageRight - dp(13), h * 0.025f + imageHeight)
-            val bottomBounds = RectF(imageLeft + dp(13), h * 0.535f, imageRight + dp(13), h * 0.535f + imageHeight)
+            val imageLeft = w * 0.60f
+            val imageRight = w * 0.96f
+            // The upper city is enlarged; the lower city is slightly smaller and kept inside the card.
+            val topHeight = h * 0.35f
+            val bottomHeight = h * 0.27f
+            val topBounds = RectF(imageLeft - dp(17), h * 0.015f, imageRight - dp(17), h * 0.015f + topHeight)
+            val bottomBounds = RectF(imageLeft + dp(8), h * 0.59f, imageRight + dp(8), h * 0.59f + bottomHeight)
 
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
