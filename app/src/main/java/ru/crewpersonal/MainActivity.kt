@@ -612,6 +612,11 @@ class MainActivity : Activity() {
         "ROV" -> "Rostov-on-Don"
         "TJM" -> "Tyumen"
         "KJA" -> "Krasnoyarsk"
+        "KRR" -> "Krasnodar"
+        "SVX" -> "Yekaterinburg"
+        "GDZ" -> "Gelendzhik"
+        "REN" -> "Orenburg"
+        "GOI", "GOX" -> "Goa"
         else -> code
     }
 
@@ -810,6 +815,12 @@ class MainActivity : Activity() {
             "CAI" -> Triple("30.12", "31.40", "Africa/Cairo")
             "HRG" -> Triple("27.18", "33.80", "Africa/Cairo")
             "SSH" -> Triple("27.98", "34.39", "Africa/Cairo")
+            // Newly added destinations
+            "KRR" -> Triple("45.03", "39.17", "Europe/Moscow")
+            "SVX" -> Triple("56.74", "60.80", "Asia/Yekaterinburg")
+            "GDZ" -> Triple("44.57", "38.01", "Europe/Moscow")
+            "REN" -> Triple("51.80", "55.46", "Asia/Yekaterinburg")
+            "GOI", "GOX" -> Triple("15.38", "73.83", "Asia/Kolkata")
             else -> null
         }
 
@@ -842,6 +853,12 @@ class MainActivity : Activity() {
                 "CAI" -> R.drawable.city_cai                 // Cairo
                 "HRG" -> R.drawable.city_hrg                 // Hurghada
                 "SSH" -> R.drawable.city_ssh                 // Sharm El-Sheikh
+                // Newly added destinations
+                "KRR" -> R.drawable.city_krr                 // Krasnodar
+                "SVX" -> R.drawable.city_svx                 // Yekaterinburg
+                "GDZ" -> R.drawable.city_gdz                 // Gelendzhik
+                "REN" -> R.drawable.city_ren                 // Orenburg
+                "GOI", "GOX" -> R.drawable.city_goi           // Goa (Dabolim / Manohar-Mopa)
                 else -> 0
             }
             if (resource == 0) return null
