@@ -500,7 +500,7 @@ class MainActivity : Activity() {
         }
 
         // The illustration layer is explicitly full-size and drawn behind the text.
-        val cityLayer = CitySplitBackgroundView(this, dep, arr, f.optString("startDateTime"))
+        val cityLayer = CitySplitBackgroundView(this, dep, arr, f.optString("startDateTime"), f.optString("endDateTime"))
         card.addView(cityLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -619,7 +619,8 @@ class MainActivity : Activity() {
         context: android.content.Context,
         private val departureCode: String,
         private val arrivalCode: String,
-        private val departureDateTime: String
+        private val departureDateTime: String,
+        private val arrivalDateTime: String
     ) : View(context) {
         private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -644,25 +645,29 @@ class MainActivity : Activity() {
         private val weatherIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
-            textSize = dp(15).toFloat()
+            textSize = dp(19).toFloat()
             setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
         }
         private val weatherTempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.LEFT
-            textSize = dp(11).toFloat()
+            textSize = dp(13).toFloat()
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
         }
         private val departureBitmap: Bitmap? = cityBitmap(departureCode)
         private val arrivalBitmap: Bitmap? = cityBitmap(arrivalCode)
-        @Volatile private var weatherIcon: String = ""
-        @Volatile private var weatherTemperature: String = ""
-        @Volatile private var weatherLoaded = false
+        @Volatile private var departureWeatherIcon: String = ""
+        @Volatile private var departureWeatherTemperature: String = ""
+        @Volatile private var departureWeatherLoaded = false
+        @Volatile private var arrivalWeatherIcon: String = ""
+        @Volatile private var arrivalWeatherTemperature: String = ""
+        @Volatile private var arrivalWeatherLoaded = false
 
         init {
             setWillNotDraw(false)
-            loadDepartureWeather()
+            loadWeather(departureCode, departureDateTime, true)
+            loadWeather(arrivalCode, arrivalDateTime, false)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -679,14 +684,8 @@ class MainActivity : Activity() {
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
             textPaint.textSize = dp(10).toFloat()
-            if (weatherLoaded && weatherTemperature.isNotBlank()) {
-                val weatherY = topBounds.bottom + dp(12)
-                canvas.drawText(weatherIcon, topBounds.centerX() - dp(15), weatherY, weatherIconPaint)
-                canvas.drawText(weatherTemperature, topBounds.centerX() + dp(1), weatherY, weatherTempPaint)
-            } else {
-                canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(11), textPaint)
-            }
-            canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(11), textPaint)
+            drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature)
+            drawWeather(canvas, bottomBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature)
 
             // A fine, fading contrail that follows the aircraft from the upper city
             // toward the lower city; the tail is transparent and the plane end is bright.
@@ -714,16 +713,26 @@ class MainActivity : Activity() {
             canvas.restore()
         }
 
-        private fun loadDepartureWeather() {
-            val point = airportWeatherPoint(departureCode) ?: return
-            val instant = parseInstant(departureDateTime) ?: return
+        private fun drawWeather(canvas: Canvas, bounds: RectF, loaded: Boolean, icon: String, temperature: String) {
+            if (loaded && temperature.isNotBlank()) {
+                val weatherY = bounds.bottom + dp(16)
+                canvas.drawText(icon, bounds.centerX() - dp(18), weatherY, weatherIconPaint)
+                canvas.drawText(temperature, bounds.centerX() + dp(3), weatherY, weatherTempPaint)
+            } else {
+                canvas.drawText("Погода", bounds.centerX(), bounds.bottom + dp(11), textPaint)
+            }
+        }
+
+        private fun loadWeather(airportCode: String, dateTime: String, departure: Boolean) {
+            val point = airportWeatherPoint(airportCode) ?: return
+            val instant = parseInstant(dateTime) ?: return
             Thread {
                 var connection: HttpURLConnection? = null
                 try {
                     val (lat, lon, zoneName) = point
-                    val localDeparture = instant.atZone(ZoneId.of(zoneName))
-                    val date = localDeparture.toLocalDate().toString()
-                    val targetHour = localDeparture.hour
+                    val localFlightTime = instant.atZone(ZoneId.of(zoneName))
+                    val date = localFlightTime.toLocalDate().toString()
+                    val targetHour = localFlightTime.hour
                     val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&hourly=temperature_2m,weather_code&forecast_days=16&timezone=${URLEncoder.encode(zoneName, "UTF-8")}")
                     connection = (url.openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8000
@@ -746,9 +755,15 @@ class MainActivity : Activity() {
                     val icon = weatherSymbol(codes.optInt(chosen, -1))
                     val tempText = "${temp.toInt()}°"
                     runOnUiThread {
-                        weatherIcon = icon
-                        weatherTemperature = tempText
-                        weatherLoaded = true
+                        if (departure) {
+                            departureWeatherIcon = icon
+                            departureWeatherTemperature = tempText
+                            departureWeatherLoaded = true
+                        } else {
+                            arrivalWeatherIcon = icon
+                            arrivalWeatherTemperature = tempText
+                            arrivalWeatherLoaded = true
+                        }
                         invalidate()
                     }
                 } catch (_: Exception) {
@@ -990,15 +1005,19 @@ class MainActivity : Activity() {
         val end = formatTime(f.optString("endDateTime"))
 
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(15), dp(11), dp(12), dp(11))
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(15), dp(11), dp(12), dp(10))
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = dp(17).toFloat()
                 setStroke(dp(1), Color.rgb(225, 231, 236))
             }
             elevation = dp(2).toFloat()
+        }
+        val mainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val textColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1018,38 +1037,16 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(30, 42, 58))
             setPadding(0, dp(5), 0, dp(2))
         }
-        val timesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2), 0, 0)
-        }
         val times = TextView(this).apply {
             text = "$start — $end"
             textSize = 13f
             setTextColor(Color.rgb(95, 105, 118))
             includeFontPadding = false
+            setPadding(0, dp(2), 0, 0)
         }
-        val durationBadge = TextView(this).apply {
-            text = "✈  ${flightDuration(f)}"
-            textSize = 12f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-            setTextColor(Color.rgb(36, 91, 125))
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(237, 245, 250))
-                setStroke(dp(1), Color.rgb(141, 180, 206))
-                cornerRadius = dp(9).toFloat()
-            }
-        }
-        timesRow.addView(times)
-        timesRow.addView(durationBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(9)
-        })
         textColumn.addView(numberView)
         textColumn.addView(route)
-        textColumn.addView(timesRow)
+        textColumn.addView(times)
         val flightIcon = ImageView(this).apply {
             setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
             contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
@@ -1057,8 +1054,28 @@ class MainActivity : Activity() {
             adjustViewBounds = true
             layoutParams = LinearLayout.LayoutParams(dp(112), dp(88))
         }
-        card.addView(textColumn)
-        card.addView(flightIcon)
+        mainRow.addView(textColumn)
+        mainRow.addView(flightIcon)
+
+        val durationBadge = TextView(this).apply {
+            text = "✈  ${flightDuration(f)}"
+            textSize = 12f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(36, 91, 125))
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(237, 245, 250))
+                setStroke(dp(1), Color.rgb(141, 180, 206))
+                cornerRadius = dp(9).toFloat()
+            }
+        }
+        card.addView(mainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(durationBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(7)
+        })
         setFlightClickTarget(card, f)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.setMargins(0, 0, 0, dp(9))
