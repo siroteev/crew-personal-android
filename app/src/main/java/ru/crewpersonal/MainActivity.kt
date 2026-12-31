@@ -500,7 +500,7 @@ class MainActivity : Activity() {
         }
 
         // The illustration layer is explicitly full-size and drawn behind the text.
-        val cityLayer = CitySplitBackgroundView(this, dep, arr)
+        val cityLayer = CitySplitBackgroundView(this, dep, arr, f.optString("startDateTime"))
         card.addView(cityLayer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -618,7 +618,8 @@ class MainActivity : Activity() {
     private inner class CitySplitBackgroundView(
         context: android.content.Context,
         private val departureCode: String,
-        private val arrivalCode: String
+        private val arrivalCode: String,
+        private val departureDateTime: String
     ) : View(context) {
         private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -640,10 +641,29 @@ class MainActivity : Activity() {
             textAlign = Paint.Align.CENTER
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
         }
+        private val weatherIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = dp(15).toFloat()
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
+        }
+        private val weatherTempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.LEFT
+            textSize = dp(11).toFloat()
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
+        }
         private val departureBitmap: Bitmap? = cityBitmap(departureCode)
         private val arrivalBitmap: Bitmap? = cityBitmap(arrivalCode)
+        @Volatile private var weatherIcon: String = ""
+        @Volatile private var weatherTemperature: String = ""
+        @Volatile private var weatherLoaded = false
 
-        init { setWillNotDraw(false) }
+        init {
+            setWillNotDraw(false)
+            loadDepartureWeather()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -659,7 +679,13 @@ class MainActivity : Activity() {
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
             textPaint.textSize = dp(10).toFloat()
-            canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(11), textPaint)
+            if (weatherLoaded && weatherTemperature.isNotBlank()) {
+                val weatherY = topBounds.bottom + dp(12)
+                canvas.drawText(weatherIcon, topBounds.centerX() - dp(15), weatherY, weatherIconPaint)
+                canvas.drawText(weatherTemperature, topBounds.centerX() + dp(1), weatherY, weatherTempPaint)
+            } else {
+                canvas.drawText("Погода", topBounds.centerX(), topBounds.bottom + dp(11), textPaint)
+            }
             canvas.drawText("Погода", bottomBounds.centerX(), bottomBounds.bottom + dp(11), textPaint)
 
             // A fine, fading contrail that follows the aircraft from the upper city
@@ -686,6 +712,90 @@ class MainActivity : Activity() {
             canvas.rotate(43f, planeX, planeY)
             canvas.drawText("✈", planeX, planeY, planeTextPaint)
             canvas.restore()
+        }
+
+        private fun loadDepartureWeather() {
+            val point = airportWeatherPoint(departureCode) ?: return
+            val instant = parseInstant(departureDateTime) ?: return
+            Thread {
+                var connection: HttpURLConnection? = null
+                try {
+                    val (lat, lon, zoneName) = point
+                    val localDeparture = instant.atZone(ZoneId.of(zoneName))
+                    val date = localDeparture.toLocalDate().toString()
+                    val targetHour = localDeparture.hour
+                    val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&hourly=temperature_2m,weather_code&forecast_days=16&timezone=${URLEncoder.encode(zoneName, "UTF-8")}")
+                    connection = (url.openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        requestMethod = "GET"
+                    }
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val hourly = JSONObject(body).optJSONObject("hourly") ?: return@Thread
+                    val times = hourly.optJSONArray("time") ?: return@Thread
+                    val temperatures = hourly.optJSONArray("temperature_2m") ?: return@Thread
+                    val codes = hourly.optJSONArray("weather_code") ?: return@Thread
+                    val target = String.format(Locale.ROOT, "%sT%02d:00", date, targetHour)
+                    var chosen = -1
+                    for (i in 0 until times.length()) {
+                        if (times.optString(i) == target) { chosen = i; break }
+                    }
+                    if (chosen < 0 || chosen >= temperatures.length() || chosen >= codes.length()) return@Thread
+                    val temp = temperatures.optDouble(chosen, Double.NaN)
+                    if (temp.isNaN()) return@Thread
+                    val icon = weatherSymbol(codes.optInt(chosen, -1))
+                    val tempText = "${temp.toInt()}°"
+                    runOnUiThread {
+                        weatherIcon = icon
+                        weatherTemperature = tempText
+                        weatherLoaded = true
+                        invalidate()
+                    }
+                } catch (_: Exception) {
+                    // Keep the discreet placeholder if forecast is unavailable.
+                } finally {
+                    connection?.disconnect()
+                }
+            }.start()
+        }
+
+        private fun weatherSymbol(code: Int): String = when (code) {
+            0 -> "☀"
+            1, 2 -> "🌤"
+            3 -> "☁"
+            45, 48 -> "🌫"
+            51, 53, 55, 56, 57 -> "🌦"
+            61, 63, 65, 66, 67, 80, 81, 82 -> "🌧"
+            71, 73, 75, 77, 85, 86 -> "❄"
+            95, 96, 99 -> "⛈"
+            else -> "☁"
+        }
+
+        private fun airportWeatherPoint(code: String): Triple<String, String, String>? = when (code.trim().uppercase(Locale.ROOT)) {
+            "SVO", "DME", "VKO", "ZIA" -> Triple("55.97", "37.41", "Europe/Moscow")
+            "LED" -> Triple("59.80", "30.26", "Europe/Moscow")
+            "KUF" -> Triple("53.50", "50.15", "Europe/Samara")
+            "GOJ" -> Triple("56.23", "43.79", "Europe/Moscow")
+            "AER" -> Triple("43.45", "39.94", "Europe/Moscow")
+            "MRV" -> Triple("44.22", "43.08", "Europe/Moscow")
+            "IKT" -> Triple("52.27", "104.39", "Asia/Irkutsk")
+            "OVB" -> Triple("55.01", "82.65", "Asia/Novosibirsk")
+            "KJA", "CXR" -> Triple("56.17", "92.49", "Asia/Krasnoyarsk")
+            "MMK" -> Triple("68.78", "32.75", "Europe/Moscow")
+            "UUD" -> Triple("51.81", "107.44", "Asia/Irkutsk")
+            "VVO" -> Triple("43.40", "132.15", "Asia/Vladivostok")
+            "KHV" -> Triple("48.53", "135.19", "Asia/Vladivostok")
+            "GSV" -> Triple("51.56", "46.05", "Europe/Saratov")
+            "VOG" -> Triple("48.78", "44.35", "Europe/Volgograd")
+            "ASF" -> Triple("46.28", "48.01", "Europe/Astrakhan")
+            "ARH" -> Triple("64.60", "40.72", "Europe/Moscow")
+            "YKS" -> Triple("62.09", "129.77", "Asia/Yakutsk")
+            "SYX" -> Triple("18.30", "109.41", "Asia/Shanghai")
+            "BKK" -> Triple("13.69", "100.75", "Asia/Bangkok")
+            "CAI" -> Triple("30.12", "31.40", "Africa/Cairo")
+            "HRG" -> Triple("27.18", "33.80", "Africa/Cairo")
+            "SSH" -> Triple("27.98", "34.39", "Africa/Cairo")
+            else -> null
         }
 
         private fun cityBitmap(code: String): Bitmap? {
@@ -863,6 +973,14 @@ class MainActivity : Activity() {
         out.append("\n")
     }
 
+    private fun flightDuration(f: JSONObject): String {
+        val startInstant = parseInstant(f.optString("startDateTime"))
+        val endInstant = parseInstant(f.optString("endDateTime"))
+        if (startInstant == null || endInstant == null) return "—:—"
+        val minutes = java.time.Duration.between(startInstant, endInstant).toMinutes().coerceAtLeast(0)
+        return String.format(Locale.ROOT, "%d:%02d", minutes / 60, minutes % 60)
+    }
+
     private fun flightCard(f: JSONObject): View {
         val deadhead = f.optBoolean("deadhead", false)
         val number = displayFlightNumber(f.optString("flightNum", f.optString("name", "Рейс")))
@@ -900,14 +1018,38 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(30, 42, 58))
             setPadding(0, dp(5), 0, dp(2))
         }
+        val timesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, 0)
+        }
         val times = TextView(this).apply {
             text = "$start — $end"
             textSize = 13f
             setTextColor(Color.rgb(95, 105, 118))
+            includeFontPadding = false
         }
+        val durationBadge = TextView(this).apply {
+            text = "✈  ${flightDuration(f)}"
+            textSize = 12f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(36, 91, 125))
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(237, 245, 250))
+                setStroke(dp(1), Color.rgb(141, 180, 206))
+                cornerRadius = dp(9).toFloat()
+            }
+        }
+        timesRow.addView(times)
+        timesRow.addView(durationBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp(9)
+        })
         textColumn.addView(numberView)
         textColumn.addView(route)
-        textColumn.addView(times)
+        textColumn.addView(timesRow)
         val flightIcon = ImageView(this).apply {
             setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
             contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
