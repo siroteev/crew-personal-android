@@ -689,9 +689,34 @@ class MainActivity : Activity() {
         }
 
         private fun cityBitmap(code: String): Bitmap? {
-            val resource = when (code.uppercase(Locale.ROOT)) {
+            val resource = when (code.trim().uppercase(Locale.ROOT)) {
+                // Moscow
                 "SVO", "DME", "VKO", "ZIA" -> R.drawable.city_moscow
+                // Existing Novosibirsk illustration
                 "OVB" -> R.drawable.city_novosibirsk
+                // Russian destinations
+                "LED" -> R.drawable.city_led                 // Saint Petersburg
+                "KUF" -> R.drawable.city_kuf                 // Samara
+                "GOJ" -> R.drawable.city_goj                 // Nizhny Novgorod
+                "AER" -> R.drawable.city_aer                 // Sochi
+                "MRV" -> R.drawable.city_mrv                 // Mineralnye Vody
+                "IKT" -> R.drawable.city_ikt                 // Irkutsk
+                "KJA" -> R.drawable.city_kja                 // Krasnoyarsk
+                "MMK" -> R.drawable.city_mmk                 // Murmansk
+                "UUD" -> R.drawable.city_uud                 // Ulan-Ude
+                "VVO" -> R.drawable.city_vvo                 // Vladivostok
+                "KHV" -> R.drawable.city_khv                 // Khabarovsk
+                "GSV" -> R.drawable.city_gsv                 // Saratov
+                "VOG" -> R.drawable.city_vog                 // Volgograd
+                "ASF" -> R.drawable.city_asf                 // Astrakhan
+                "ARH" -> R.drawable.city_arm                 // Arkhangelsk (resource filename: city_arm)
+                "YKS" -> R.drawable.city_yks                 // Yakutsk
+                // International destinations
+                "SYX" -> R.drawable.city_syx                 // Sanya
+                "BKK" -> R.drawable.city_bkk                 // Bangkok
+                "CAI" -> R.drawable.city_cai                 // Cairo
+                "HRG" -> R.drawable.city_hrg                 // Hurghada
+                "SSH" -> R.drawable.city_ssh                 // Sharm El-Sheikh
                 else -> 0
             }
             if (resource == 0) return null
