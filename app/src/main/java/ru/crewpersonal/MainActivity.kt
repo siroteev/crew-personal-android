@@ -684,7 +684,8 @@ class MainActivity : Activity() {
             // Upper city is slightly larger and shifted left; lower city sits close to
             // the right edge while remaining fully inside the rounded card.
             val topBounds = RectF(w * 0.555f, h * 0.045f, w * 0.895f, h * 0.375f)
-            val bottomBounds = RectF(w * 0.645f, h * 0.585f, w * 0.975f, h * 0.885f)
+            // Match the lower city image box to the upper one in both width and height.
+            val bottomBounds = RectF(w * 0.635f, h * 0.565f, w * 0.975f, h * 0.895f)
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
