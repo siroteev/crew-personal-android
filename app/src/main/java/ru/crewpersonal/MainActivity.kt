@@ -906,16 +906,10 @@ class MainActivity : Activity() {
 
         private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
             if (bitmap == null) return
-            val scale = minOf(bounds.width() / bitmap.width, bounds.height() / bitmap.height)
-            val dw = bitmap.width * scale
-            val dh = bitmap.height * scale
-            val target = RectF(
-                bounds.centerX() - dw / 2f,
-                bounds.centerY() - dh / 2f,
-                bounds.centerX() + dw / 2f,
-                bounds.centerY() + dh / 2f
-            )
-            canvas.drawBitmap(bitmap, null, target, imagePaint)
+            // Draw each trimmed city illustration into the same fixed box.
+            // Fitting by aspect ratio made some cities visibly smaller because
+            // trimWhiteMargins() leaves different bitmap proportions per image.
+            canvas.drawBitmap(bitmap, null, bounds, imagePaint)
         }
     }
 
