@@ -681,11 +681,10 @@ class MainActivity : Activity() {
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            // Upper city is slightly larger and shifted left; lower city sits close to
-            // the right edge while remaining fully inside the rounded card.
+            // Keep the upper illustration fully visible. Enlarge only the lower
+            // illustration's viewport slightly, anchoring it to the same right edge.
             val topBounds = RectF(w * 0.555f, h * 0.045f, w * 0.895f, h * 0.375f)
-            // Match the lower city image box to the upper one in both width and height.
-            val bottomBounds = RectF(w * 0.635f, h * 0.565f, w * 0.975f, h * 0.895f)
+            val bottomBounds = RectF(w * 0.595f, h * 0.545f, w * 0.975f, h * 0.915f)
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
@@ -907,9 +906,9 @@ class MainActivity : Activity() {
         private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
             if (bitmap == null) return
 
-            // Fill the same viewport for both city illustrations without distorting
-            // either image. Use uniform center-crop scaling instead of stretching.
-            val scale = maxOf(
+            // Fit the complete illustration inside its viewport. Uniform scaling
+            // preserves the original aspect ratio and never crops the city artwork.
+            val scale = minOf(
                 bounds.width() / bitmap.width.toFloat(),
                 bounds.height() / bitmap.height.toFloat()
             )
@@ -921,10 +920,7 @@ class MainActivity : Activity() {
                 bounds.centerX() + drawWidth / 2f,
                 bounds.centerY() + drawHeight / 2f
             )
-            val saveCount = canvas.save()
-            canvas.clipRect(bounds)
             canvas.drawBitmap(bitmap, null, destination, imagePaint)
-            canvas.restoreToCount(saveCount)
         }
     }
 
