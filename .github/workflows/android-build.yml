@@ -32,6 +32,20 @@ jobs:
           packages: ''
           accept-android-sdk-licenses: true
 
+      - name: Normalize city image resource filenames
+        shell: bash
+        run: |
+          find app/src/main/res -type f -iname 'city_*.png' -print0 |
+          while IFS= read -r -d '' file; do
+            dir="$(dirname "$file")"
+            filename="$(basename "$file")"
+            lowercase="$(printf '%s' "$filename" | tr '[:upper:]' '[:lower:]')"
+            if [[ "$filename" != "$lowercase" ]]; then
+              mv "$file" "$dir/$lowercase"
+              echo "Renamed: $filename -> $lowercase"
+            fi
+          done
+
       - name: Build debug APK
         run: gradle assembleDebug
 
