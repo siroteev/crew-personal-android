@@ -684,13 +684,17 @@ class MainActivity : Activity() {
             // Keep the upper illustration fully visible. Enlarge only the lower
             // illustration's viewport slightly, anchoring it to the same right edge.
             val topBounds = RectF(w * 0.555f, h * 0.045f, w * 0.895f, h * 0.375f)
-            val bottomBounds = RectF(w * 0.595f, h * 0.545f, w * 0.975f, h * 0.915f)
+            // The lower artwork gets its own larger, left-shifted viewport so its
+            // visible size matches the upper artwork without changing its aspect ratio.
+            // Weather remains anchored to the original lower position.
+            val bottomImageBounds = RectF(w * 0.535f, h * 0.525f, w * 0.915f, h * 0.895f)
+            val bottomWeatherBounds = RectF(w * 0.595f, h * 0.545f, w * 0.975f, h * 0.915f)
             drawCityImage(canvas, departureBitmap, topBounds)
-            drawCityImage(canvas, arrivalBitmap, bottomBounds)
+            drawCityImage(canvas, arrivalBitmap, bottomImageBounds, 1.25f)
 
             textPaint.textSize = dp(10).toFloat()
             drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature)
-            drawWeather(canvas, bottomBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature)
+            drawWeather(canvas, bottomWeatherBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature)
 
             // A fine, fading contrail that follows the aircraft from the upper city
             // toward the lower city; the tail is transparent and the plane end is bright.
@@ -903,15 +907,15 @@ class MainActivity : Activity() {
             return Bitmap.createBitmap(source, left, top, right - left + 1, bottom - top + 1)
         }
 
-        private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
+        private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF, scaleMultiplier: Float = 1f) {
             if (bitmap == null) return
 
-            // Fit the complete illustration inside its viewport. Uniform scaling
-            // preserves the original aspect ratio and never crops the city artwork.
+            // Uniform scaling preserves the original aspect ratio. The optional
+            // multiplier is used only for the lower illustration to match its size.
             val scale = minOf(
                 bounds.width() / bitmap.width.toFloat(),
                 bounds.height() / bitmap.height.toFloat()
-            )
+            ) * scaleMultiplier
             val drawWidth = bitmap.width * scale
             val drawHeight = bitmap.height * scale
             val destination = RectF(
