@@ -687,14 +687,15 @@ class MainActivity : Activity() {
             // The lower artwork gets its own larger, left-shifted viewport so its
             // visible size matches the upper artwork without changing its aspect ratio.
             // Weather remains anchored to the original lower position.
-            val bottomImageBounds = RectF(w * 0.535f, h * 0.525f, w * 0.915f, h * 0.895f)
-            val bottomWeatherBounds = RectF(w * 0.595f, h * 0.545f, w * 0.975f, h * 0.915f)
+            val bottomImageBounds = RectF(w * 0.575f, h * 0.525f, w * 0.955f, h * 0.895f)
+            // Keep the lower weather centred directly beneath its city illustration.
+            val bottomWeatherBounds = bottomImageBounds
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomImageBounds, 1.25f)
 
             textPaint.textSize = dp(10).toFloat()
-            drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature)
-            drawWeather(canvas, bottomWeatherBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature)
+            drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature, dp(16).toFloat())
+            drawWeather(canvas, bottomWeatherBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature, dp(8).toFloat())
 
             // A fine, fading contrail that follows the aircraft from the upper city
             // toward the lower city; the tail is transparent and the plane end is bright.
@@ -722,13 +723,13 @@ class MainActivity : Activity() {
             canvas.restore()
         }
 
-        private fun drawWeather(canvas: Canvas, bounds: RectF, loaded: Boolean, icon: String, temperature: String) {
+        private fun drawWeather(canvas: Canvas, bounds: RectF, loaded: Boolean, icon: String, temperature: String, verticalOffset: Float) {
             if (loaded && temperature.isNotBlank()) {
-                val weatherY = bounds.bottom + dp(16)
+                val weatherY = bounds.bottom + verticalOffset
                 canvas.drawText(icon, bounds.centerX() - dp(18), weatherY, weatherIconPaint)
                 canvas.drawText(temperature, bounds.centerX() + dp(3), weatherY, weatherTempPaint)
             } else {
-                canvas.drawText("Погода", bounds.centerX(), bounds.bottom + dp(11), textPaint)
+                canvas.drawText("Погода", bounds.centerX(), bounds.bottom + verticalOffset, textPaint)
             }
         }
 
@@ -1041,7 +1042,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(15), dp(11), dp(12), dp(10))
+            setPadding(dp(15), dp(11), dp(12), dp(2))
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = dp(17).toFloat()
@@ -1073,8 +1074,9 @@ class MainActivity : Activity() {
         }
         val times = TextView(this).apply {
             text = "$start — $end"
-            textSize = 13f
-            setTextColor(Color.rgb(95, 105, 118))
+            textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(Color.rgb(65, 76, 89))
             includeFontPadding = false
             setPadding(0, dp(2), 0, 0)
         }
@@ -1093,12 +1095,12 @@ class MainActivity : Activity() {
 
         val durationBadge = TextView(this).apply {
             text = "✈  ${flightDuration(f)}"
-            textSize = 12f
+            textSize = 13f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(36, 91, 125))
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(dp(9), dp(5), dp(9), dp(5))
+            setPadding(dp(13), dp(5), dp(13), dp(5))
             background = GradientDrawable().apply {
                 setColor(Color.rgb(237, 245, 250))
                 setStroke(dp(1), Color.rgb(141, 180, 206))
@@ -1108,7 +1110,7 @@ class MainActivity : Activity() {
         card.addView(mainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(durationBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(7)
+            topMargin = dp(3)
         })
         setFlightClickTarget(card, f)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
