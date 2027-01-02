@@ -595,28 +595,68 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun cityForAirport(code: String): String = when (code) {
-        "SVO", "DME", "VKO", "ZIA" -> "Moscow"
-        "LED" -> "Saint Petersburg"
-        "AER" -> "Sochi"
-        "IKT" -> "Irkutsk"
-        "OVB" -> "Novosibirsk"
-        "CXR" -> "Krasnoyarsk"
-        "SVX" -> "Yekaterinburg"
-        "KZN" -> "Kazan"
-        "KGD" -> "Kaliningrad"
-        "KHV" -> "Khabarovsk"
-        "VVO" -> "Vladivostok"
-        "MRV" -> "Mineralnye Vody"
-        "UFA" -> "Ufa"
-        "ROV" -> "Rostov-on-Don"
-        "TJM" -> "Tyumen"
-        "KJA" -> "Krasnoyarsk"
-        "KRR" -> "Krasnodar"
-        "SVX" -> "Yekaterinburg"
-        "GDZ" -> "Gelendzhik"
-        "REN" -> "Orenburg"
-        "GOI", "GOX" -> "Goa"
+    private fun cityForAirport(code: String): String = when (code.trim().uppercase(Locale.ROOT)) {
+        "SVO", "DME", "VKO", "ZIA" -> "Москва"
+        "LED" -> "Санкт-Петербург"
+        "AER" -> "Сочи"
+        "IKT" -> "Иркутск"
+        "OVB" -> "Новосибирск"
+        "CXR", "KJA" -> "Красноярск"
+        "SVX" -> "Екатеринбург"
+        "KZN" -> "Казань"
+        "KGD" -> "Калининград"
+        "KHV" -> "Хабаровск"
+        "VVO" -> "Владивосток"
+        "MRV" -> "Минеральные Воды"
+        "UFA" -> "Уфа"
+        "ROV" -> "Ростов-на-Дону"
+        "TJM" -> "Тюмень"
+        "KRR" -> "Краснодар"
+        "GDZ" -> "Геленджик"
+        "REN" -> "Оренбург"
+        "GOI", "GOX" -> "Гоа"
+        "SYX" -> "Санья"
+        "BKK" -> "Бангкок"
+        "EVN" -> "Ереван"
+        "BSZ", "FRU" -> "Бишкек"
+        "TAS" -> "Ташкент"
+        "GRV" -> "Грозный"
+        "BHK" -> "Бухара"
+        "IJK" -> "Ижевск"
+        "HMA" -> "Ханты-Мансийск"
+        "OSS" -> "Ош"
+        "NUX" -> "Новый Уренгой"
+        "ABA" -> "Абакан"
+        "ASF" -> "Астрахань"
+        "BAX" -> "Барнаул"
+        "CEK" -> "Челябинск"
+        "DLM" -> "Даламан"
+        "DOH" -> "Доха"
+        "DXB" -> "Дубай"
+        "ESL" -> "Элиста"
+        "GYD" -> "Баку"
+        "HKT" -> "Пхукет"
+        "KEJ" -> "Кемерово"
+        "KVK" -> "Кировск"
+        "MCX" -> "Махачкала"
+        "MLE" -> "Мале"
+        "MSQ" -> "Минск"
+        "NBC" -> "Нижнекамск"
+        "NJC" -> "Нижневартовск"
+        "NOZ" -> "Новокузнецк"
+        "NQZ" -> "Астана"
+        "OGZ" -> "Владикавказ"
+        "PEE" -> "Пермь"
+        "PEZ" -> "Пенза"
+        "PKC" -> "Петропавловск-Камчатский"
+        "RGK" -> "Горно-Алтайск"
+        "SCW" -> "Сыктывкар"
+        "SGC" -> "Сургут"
+        "SKD" -> "Самарканд"
+        "STW" -> "Ставрополь"
+        "TOF" -> "Томск"
+        "ULY" -> "Ульяновск"
+        "UUS" -> "Южно-Сахалинск"
         else -> code
     }
 
@@ -908,24 +948,12 @@ class MainActivity : Activity() {
 
         private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
             if (bitmap == null) return
-
-            // Fill the same fixed viewport for every city. Keep the source aspect
-            // ratio, crop only the excess, and never stretch or distort the artwork.
-            val scale = maxOf(
-                bounds.width() / bitmap.width.toFloat(),
-                bounds.height() / bitmap.height.toFloat()
-            )
-            val drawWidth = bitmap.width * scale
-            val drawHeight = bitmap.height * scale
-            val destination = RectF(
-                bounds.centerX() - drawWidth / 2f,
-                bounds.centerY() - drawHeight / 2f,
-                bounds.centerX() + drawWidth / 2f,
-                bounds.centerY() + drawHeight / 2f
-            )
+            // Normalize every source image to the same fixed viewport. This avoids
+            // apparent size changes when departure and arrival airports swap places.
+            // The artwork files are already composed for this compact city badge.
             canvas.save()
             canvas.clipRect(bounds)
-            canvas.drawBitmap(bitmap, null, destination, imagePaint)
+            canvas.drawBitmap(bitmap, null, bounds, imagePaint)
             canvas.restore()
         }
     }
@@ -1049,7 +1077,7 @@ class MainActivity : Activity() {
             elevation = dp(2).toFloat()
             clipChildren = false
             clipToPadding = false
-            minimumHeight = dp(148)
+            minimumHeight = dp(164)
         }
 
         // Left side: flight number, route and times. The illustration itself
@@ -1080,16 +1108,41 @@ class MainActivity : Activity() {
             includeFontPadding = false
             setPadding(0, dp(8), 0, dp(5))
         }
+        val cityNames = TextView(this).apply {
+            text = "${cityForAirport(dep)} — ${cityForAirport(arr)}"
+            textSize = 14f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(Color.rgb(112, 128, 145))
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, dp(7))
+        }
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val clock = TextView(this).apply {
+            text = "◷"
+            textSize = 21f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setTextColor(Color.rgb(91, 111, 130))
+            includeFontPadding = false
+            setPadding(0, 0, dp(7), 0)
+        }
         val times = TextView(this).apply {
-            text = "◷  $start — $end"
+            text = "$start — $end"
             textSize = 18f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             setTextColor(Color.rgb(65, 83, 104))
             includeFontPadding = false
         }
+        timeRow.addView(clock)
+        timeRow.addView(times)
         leftColumn.addView(headerRow)
         leftColumn.addView(route)
-        leftColumn.addView(times)
+        leftColumn.addView(cityNames)
+        leftColumn.addView(timeRow)
 
         val icon = ImageView(this).apply {
             setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
@@ -1107,17 +1160,17 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(22, 61, 96))
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(dp(15), dp(8), dp(15), dp(9))
+            setPadding(dp(17), dp(9), dp(17), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(231, 243, 252))
-                setStroke(dp(1), Color.rgb(75, 153, 207))
-                val r = dp(14).toFloat()
+                setColor(Color.rgb(226, 241, 251))
+                setStroke(dp(1), Color.rgb(91, 166, 211))
+                val r = dp(15).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
         }
 
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val leftWidth = (screenWidthDp * 0.62f).toInt()
+        val leftWidth = (screenWidthDp * 0.53f).toInt()
         card.addView(leftColumn, FrameLayout.LayoutParams(dp(leftWidth), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
 
         val rightColumn = FrameLayout(this).apply {
@@ -1135,7 +1188,7 @@ class MainActivity : Activity() {
         })
 
         setFlightClickTarget(card, f)
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164))
         lp.setMargins(0, 0, 0, dp(10))
         card.layoutParams = lp
         return card
