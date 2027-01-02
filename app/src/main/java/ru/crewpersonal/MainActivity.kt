@@ -681,20 +681,19 @@ class MainActivity : Activity() {
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            // Keep the upper illustration fully visible. Enlarge only the lower
-            // illustration's viewport slightly, anchoring it to the same right edge.
-            val topBounds = RectF(w * 0.555f, h * 0.045f, w * 0.895f, h * 0.375f)
-            // Keep the lower city on the right, with a small inset from the widget edge.
-            // Its size and aspect ratio remain unchanged.
-            val bottomImageBounds = RectF(w * 0.605f, h * 0.525f, w * 0.985f, h * 0.895f)
-            // Weather is centred beneath each city illustration with matching spacing.
-            val bottomWeatherBounds = bottomImageBounds
+            // Both city illustrations use identical viewports. Their displayed size
+            // therefore does not depend on which airport is above or below.
+            // The lower city remains deliberately offset to the right.
+            val imageWidth = w * 0.345f
+            val imageHeight = h * 0.315f
+            val topBounds = RectF(w * 0.555f, h * 0.055f, w * 0.555f + imageWidth, h * 0.055f + imageHeight)
+            val bottomBounds = RectF(w * 0.635f, h * 0.525f, w * 0.635f + imageWidth, h * 0.525f + imageHeight)
             drawCityImage(canvas, departureBitmap, topBounds)
-            drawCityImage(canvas, arrivalBitmap, bottomImageBounds, 1.25f)
+            drawCityImage(canvas, arrivalBitmap, bottomBounds)
 
             textPaint.textSize = dp(10).toFloat()
             drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature, dp(8).toFloat())
-            drawWeather(canvas, bottomWeatherBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature, dp(8).toFloat())
+            drawWeather(canvas, bottomBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature, dp(8).toFloat())
 
             // A fine, fading contrail that follows the aircraft from the upper city
             // toward the lower city; the tail is transparent and the plane end is bright.
@@ -907,15 +906,15 @@ class MainActivity : Activity() {
             return Bitmap.createBitmap(source, left, top, right - left + 1, bottom - top + 1)
         }
 
-        private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF, scaleMultiplier: Float = 1f) {
+        private fun drawCityImage(canvas: Canvas, bitmap: Bitmap?, bounds: RectF) {
             if (bitmap == null) return
 
-            // Uniform scaling preserves the original aspect ratio. The optional
-            // multiplier is used only for the lower illustration to match its size.
-            val scale = minOf(
+            // Fill the same fixed viewport for every city. Keep the source aspect
+            // ratio, crop only the excess, and never stretch or distort the artwork.
+            val scale = maxOf(
                 bounds.width() / bitmap.width.toFloat(),
                 bounds.height() / bitmap.height.toFloat()
-            ) * scaleMultiplier
+            )
             val drawWidth = bitmap.width * scale
             val drawHeight = bitmap.height * scale
             val destination = RectF(
@@ -924,7 +923,10 @@ class MainActivity : Activity() {
                 bounds.centerX() + drawWidth / 2f,
                 bounds.centerY() + drawHeight / 2f
             )
+            canvas.save()
+            canvas.clipRect(bounds)
             canvas.drawBitmap(bitmap, null, destination, imagePaint)
+            canvas.restore()
         }
     }
 
@@ -1061,26 +1063,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val marker = TextView(this).apply {
-            text = "✈"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(if (deadhead) Color.rgb(174, 216, 245) else Color.rgb(18, 65, 105))
-                cornerRadius = dp(9).toFloat()
-            }
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-        }
         val numberView = TextView(this).apply {
             text = number
-            textSize = 20f
+            textSize = 21f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(20, 43, 72))
             includeFontPadding = false
-            setPadding(dp(10), 0, 0, 0)
         }
-        headerRow.addView(marker)
         headerRow.addView(numberView)
 
         val route = TextView(this).apply {
@@ -1109,8 +1098,8 @@ class MainActivity : Activity() {
             adjustViewBounds = true
         }
 
-        // Duration tab is centred beneath the illustration and attached to
-        // the card's lower edge, like the reference concept.
+        // A dedicated right-hand column keeps the illustration and the duration
+        // tab on one centre line, regardless of their different widths.
         val durationBadge = TextView(this).apply {
             text = "✈  ${flightDuration(f)}"
             textSize = 18f
@@ -1118,7 +1107,7 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(22, 61, 96))
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(dp(15), dp(7), dp(15), dp(8))
+            setPadding(dp(15), dp(8), dp(15), dp(9))
             background = GradientDrawable().apply {
                 setColor(Color.rgb(231, 243, 252))
                 setStroke(dp(1), Color.rgb(75, 153, 207))
@@ -1128,21 +1117,21 @@ class MainActivity : Activity() {
         }
 
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val leftWidth = (screenWidthDp * 0.64f).toInt()
+        val leftWidth = (screenWidthDp * 0.62f).toInt()
         card.addView(leftColumn, FrameLayout.LayoutParams(dp(leftWidth), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
 
-        // Keep the window at its original size; make only the yoke a little
-        // smaller so it has breathing room and does not collide with text.
+        val rightColumn = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
         val iconWidth = if (deadhead) 116 else 104
         val iconHeight = if (deadhead) 100 else 88
-        card.addView(icon, FrameLayout.LayoutParams(dp(iconWidth), dp(iconHeight), Gravity.END or Gravity.TOP).apply {
-            topMargin = dp(if (deadhead) 7 else 12)
-            rightMargin = dp(if (deadhead) 10 else 16)
+        rightColumn.addView(icon, FrameLayout.LayoutParams(dp(iconWidth), dp(iconHeight), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(if (deadhead) 7 else 10)
         })
-        card.addView(durationBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply {
-            // Align badge centre with the illustration centre.
-            rightMargin = dp(18)
-            bottomMargin = 0
+        rightColumn.addView(durationBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        card.addView(rightColumn, FrameLayout.LayoutParams(dp(142), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+            rightMargin = dp(8)
         })
 
         setFlightClickTarget(card, f)
