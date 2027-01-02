@@ -684,17 +684,16 @@ class MainActivity : Activity() {
             // Keep the upper illustration fully visible. Enlarge only the lower
             // illustration's viewport slightly, anchoring it to the same right edge.
             val topBounds = RectF(w * 0.555f, h * 0.045f, w * 0.895f, h * 0.375f)
-            // The lower artwork gets its own larger, left-shifted viewport so its
-            // visible size matches the upper artwork without changing its aspect ratio.
-            // Weather remains anchored to the original lower position.
-            val bottomImageBounds = RectF(w * 0.575f, h * 0.525f, w * 0.955f, h * 0.895f)
-            // Keep the lower weather centred directly beneath its city illustration.
+            // Keep the lower city on the right, with a small inset from the widget edge.
+            // Its size and aspect ratio remain unchanged.
+            val bottomImageBounds = RectF(w * 0.605f, h * 0.525f, w * 0.985f, h * 0.895f)
+            // Weather is centred beneath each city illustration with matching spacing.
             val bottomWeatherBounds = bottomImageBounds
             drawCityImage(canvas, departureBitmap, topBounds)
             drawCityImage(canvas, arrivalBitmap, bottomImageBounds, 1.25f)
 
             textPaint.textSize = dp(10).toFloat()
-            drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature, dp(16).toFloat())
+            drawWeather(canvas, topBounds, departureWeatherLoaded, departureWeatherIcon, departureWeatherTemperature, dp(8).toFloat())
             drawWeather(canvas, bottomWeatherBounds, arrivalWeatherLoaded, arrivalWeatherIcon, arrivalWeatherTemperature, dp(8).toFloat())
 
             // A fine, fading contrail that follows the aircraft from the upper city
@@ -1039,82 +1038,117 @@ class MainActivity : Activity() {
         val start = formatTime(f.optString("startDateTime"))
         val end = formatTime(f.optString("endDateTime"))
 
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(15), dp(11), dp(12), dp(2))
+        val card = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
-                cornerRadius = dp(17).toFloat()
+                cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), Color.rgb(225, 231, 236))
             }
             elevation = dp(2).toFloat()
+            clipChildren = false
+            clipToPadding = false
+            minimumHeight = dp(132)
         }
-        val mainRow = LinearLayout(this).apply {
+
+        val leftColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(10), 0, dp(30))
+        }
+        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val textColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        val marker = TextView(this).apply {
+            text = "✈"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(if (deadhead) Color.rgb(174, 216, 245) else Color.rgb(18, 65, 105))
+                cornerRadius = dp(9).toFloat()
+            }
+            setPadding(dp(9), dp(3), dp(9), dp(3))
         }
         val numberView = TextView(this).apply {
             text = number
-            textSize = 17f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(30, 42, 58))
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(20, 43, 72))
+            includeFontPadding = false
+            setPadding(dp(9), 0, dp(8), 0)
         }
+        val typeLabel = TextView(this).apply {
+            text = if (deadhead) "Пассажирский" else "Рабочий рейс"
+            textSize = 12f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(if (deadhead) Color.rgb(38, 91, 130) else Color.rgb(126, 69, 25))
+            includeFontPadding = false
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                setColor(if (deadhead) Color.rgb(222, 238, 250) else Color.rgb(255, 231, 205))
+                cornerRadius = dp(14).toFloat()
+            }
+        }
+        headerRow.addView(marker)
+        headerRow.addView(numberView)
+        headerRow.addView(typeLabel)
+
         val route = TextView(this).apply {
             text = "$dep  →  $arr"
-            textSize = 20f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(30, 42, 58))
-            setPadding(0, dp(5), 0, dp(2))
+            textSize = 24f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(17, 39, 68))
+            includeFontPadding = false
+            setPadding(0, dp(7), 0, dp(5))
         }
         val times = TextView(this).apply {
-            text = "$start — $end"
-            textSize = 15f
+            text = "◷  $start — $end"
+            textSize = 17f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            setTextColor(Color.rgb(65, 76, 89))
+            setTextColor(Color.rgb(58, 77, 99))
             includeFontPadding = false
-            setPadding(0, dp(2), 0, 0)
         }
-        textColumn.addView(numberView)
-        textColumn.addView(route)
-        textColumn.addView(times)
-        val flightIcon = ImageView(this).apply {
+        leftColumn.addView(headerRow)
+        leftColumn.addView(route)
+        leftColumn.addView(times)
+
+        val icon = ImageView(this).apply {
             setImageResource(if (deadhead) R.drawable.window_art else R.drawable.yoke_art)
             contentDescription = if (deadhead) "Пассажирский перелёт" else "Рабочий рейс"
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            layoutParams = LinearLayout.LayoutParams(dp(112), dp(88))
         }
-        mainRow.addView(textColumn)
-        mainRow.addView(flightIcon)
 
         val durationBadge = TextView(this).apply {
             text = "✈  ${flightDuration(f)}"
-            textSize = 13f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-            setTextColor(Color.rgb(36, 91, 125))
+            textSize = 17f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(22, 61, 96))
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(dp(13), dp(5), dp(13), dp(5))
+            setPadding(dp(17), dp(6), dp(17), dp(7))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(237, 245, 250))
-                setStroke(dp(1), Color.rgb(141, 180, 206))
-                cornerRadius = dp(9).toFloat()
+                setColor(Color.rgb(231, 243, 252))
+                setStroke(dp(1), Color.rgb(75, 153, 207))
+                val r = dp(13).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
         }
-        card.addView(mainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        card.addView(durationBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(3)
+
+        card.addView(leftColumn, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels / resources.displayMetrics.density * 0.66f).toInt().let { dp(it) }, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
+        card.addView(icon, FrameLayout.LayoutParams(dp(116), dp(100), Gravity.END or Gravity.TOP).apply {
+            topMargin = dp(7)
+            rightMargin = dp(10)
         })
+        card.addView(durationBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(13)
+            bottomMargin = 0
+        })
+
         setFlightClickTarget(card, f)
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.setMargins(0, 0, 0, dp(9))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(132))
+        lp.setMargins(0, 0, 0, dp(10))
         card.layoutParams = lp
         return card
     }
